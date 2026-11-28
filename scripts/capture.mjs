@@ -29,7 +29,7 @@ const sites = [
   { slug: "optimal-cleaning", url: "https://optimal-cleaning-eta.vercel.app" },
   { slug: "eve-pizzeria", url: "https://eve-pizzeria.vercel.app" },
   { slug: "humble-solutions", url: "http://portfolio.humblesolutions.in/" },
-  { slug: "fieldofsoma", url: "https://fieldofsoma.vercel.app" },
+  { slug: "fieldofsoma", url: "https://www.fieldofsoma.com/" },
   // Opens on a loader and a WebGL hero, so give it longer to settle.
   { slug: "bliss-wedding", url: "https://bliss-wedding.vercel.app", wait: 9000 },
   { slug: "aditya-flexipack", url: "https://aditya-flexipack.vercel.app/" },
@@ -39,6 +39,14 @@ const sites = [
   { slug: "tracevenue", url: "https://tracevenue.com/" },
   { slug: "pixory", url: "https://www.pixoryofficial.com/" },
   { slug: "browserbase", url: "https://www.browserbase.com/" },
+  {
+    slug: "synex-tax",
+    url: "https://synex-tax.vercel.app/",
+    wait: 5000,
+    extraUrls: [
+      { url: "https://synex-tax.vercel.app/dashboard", wait: 4500, stops: [0.55] },
+    ],
+  },
 ];
 
 const DESKTOP = { width: 1440, height: 900, deviceScaleFactor: 1.5 };
@@ -235,7 +243,32 @@ async function shoot(browser, site) {
     await dismissOverlays(page);
     await save();
   }
+  for (const extra of site.extraUrls ?? []) {
+    await prepare(page, extra, DESKTOP);
+    await save();
+    const extraHeight = await page.evaluate(
+      () => document.documentElement.scrollHeight,
+    );
+    const extraScrollable = Math.max(0, extraHeight - DESKTOP.height);
+    let extraAt = 0;
+    for (const stop of extra.stops ?? []) {
+      const target = Math.round(extraScrollable * stop);
+      if (target - extraAt > 150) {
+        await scrollBy(page, target - extraAt);
+        extraAt = target;
+        await dismissOverlays(page);
+        await save();
+      }
+    }
+  }
   await page.close();
+
+  for (const existing of await readdir(dir)) {
+    const m = /^desktop-(\d+)\.webp$/.exec(existing);
+    if (m && Number(m[1]) > frames) {
+      await rm(path.join(dir, existing), { force: true });
+    }
+  }
 
   const mobile = await browser.newPage();
   await mobile.setUserAgent(MOBILE_UA);

@@ -8,12 +8,14 @@ import {
   cover,
   frames,
   moreProjects,
+  ownProducts,
   projects,
   type Project,
 } from "@/data/projects";
 import { countries } from "@/data/content";
 import { cn } from "@/lib/utils";
 import { BoxField } from "../box-field";
+import { Cta } from "../cta";
 import { useProjectLink } from "../project-dialog";
 import { Fade, SectionHead } from "../reveal";
 import { Frame, Shot, Status } from "../shot";
@@ -67,6 +69,7 @@ export function Work() {
           </ul>
         </Fade>
       </div>
+      <OwnProduct />
       <More />
     </section>
   );
@@ -134,10 +137,141 @@ const SPANS = [
   "lg:col-span-4",
 ];
 
+// Dedicated showcase for Synex Labs' own in-house product, placed first before More projects.
+function OwnProduct() {
+  if (ownProducts.length === 0) return null;
+  return (
+    <div
+      id="own-product"
+      className="shell mt-20 grid grid-cols-12 items-start gap-x-6 gap-y-10 md:mt-28"
+    >
+      <Fade className="col-span-12 flex flex-wrap items-end justify-between gap-6 border-b border-border pb-5">
+        <div className="flex flex-col gap-2">
+          <p className="label flex items-center gap-2 text-signal">
+            <span aria-hidden className="size-1.5 bg-signal" />
+            <span>Our own product</span>
+          </p>
+          <p className="title text-3xl md:text-4xl">
+            Built by <em>Synex Labs.</em>
+          </p>
+        </div>
+        <p className="label text-muted-foreground">
+          {String(ownProducts.length).padStart(2, "0")} in-house product
+        </p>
+      </Fade>
+
+      {ownProducts.map((product, i) => (
+        <OwnProductCard key={product.slug} product={product} delay={i * 0.08} />
+      ))}
+    </div>
+  );
+}
+
+function OwnProductCard({
+  product,
+  delay,
+}: {
+  product: Project;
+  delay: number;
+}) {
+  const link = useProjectLink(product.slug);
+  const [hover, setHover] = useState(false);
+
+  return (
+    <Fade className="col-span-12" delay={delay}>
+      <article
+        onPointerEnter={() => setHover(true)}
+        onPointerLeave={() => setHover(false)}
+        className="grid grid-cols-12 items-stretch border border-border bg-card"
+      >
+        <a
+          {...link}
+          data-cursor="Open"
+          className="group col-span-12 block border-b border-border lg:col-span-7 lg:border-r lg:border-b-0"
+        >
+          <Frame url={product.url} className="h-full">
+            <Shot
+              frames={frames(product)}
+              alt={`${product.name} screens`}
+              play={hover}
+              sizes="(max-width: 1024px) 92vw, 56vw"
+            />
+          </Frame>
+        </a>
+
+        <div className="col-span-12 flex flex-col justify-between gap-7 p-6 md:p-8 lg:col-span-5">
+          <div className="flex flex-col gap-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span className="tag border-signal bg-signal text-[#11110f]">
+                Own product
+              </span>
+              <Status status={product.status} />
+            </div>
+
+            <a
+              {...link}
+              data-cursor="Open"
+              className="group flex items-baseline justify-between gap-4 text-left"
+            >
+              <span className="display text-[clamp(2.4rem,4.4vw,4rem)] transition-colors duration-300 group-hover:text-signal">
+                {product.name}
+              </span>
+              <ArrowUpRight className="size-5 shrink-0 transition-transform duration-300 group-hover:translate-x-1 group-hover:-translate-y-1" />
+            </a>
+
+            <p className="label text-muted-foreground">
+              GST & TDS workspace for Indian CA firms
+            </p>
+            <p className="text-base leading-relaxed text-pretty text-muted-foreground">
+              {product.summary}
+            </p>
+
+            <ul className="grid gap-2 border-t border-border pt-4 text-sm">
+              {product.built.map((item) => (
+                <li key={item} className="flex items-start gap-2.5">
+                  <span
+                    aria-hidden
+                    className="mt-1.5 size-1.5 shrink-0 bg-signal"
+                  />
+                  <span>{item}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="flex flex-col gap-5">
+            <div className="flex flex-wrap gap-1.5">
+              <span className="tag border-foreground bg-foreground text-background">
+                {product.kind}
+              </span>
+              <span className="tag">{product.sector}</span>
+              {product.place && <span className="tag">{product.place}</span>}
+            </div>
+
+            <div className="flex flex-wrap gap-3">
+              {product.url && (
+                <Cta href={product.url} external tone="signal" size="md">
+                  Visit live app
+                </Cta>
+              )}
+              <Cta {...link} size="md">
+                View screens
+              </Cta>
+            </div>
+          </div>
+        </div>
+      </article>
+    </Fade>
+  );
+}
+
 // The rest of the work as a grid of uneven tiles. Hovering a tile steps through its screens.
 function More() {
   return (
-    <div className="shell mt-20 grid grid-cols-12 items-start gap-x-6 gap-y-14 md:mt-28">
+    <div
+      id="more-projects"
+      className="shell mt-20 grid grid-cols-12 items-start gap-x-6 gap-y-14 md:mt-28"
+    >
       <Fade className="col-span-12 flex items-end justify-between gap-6 border-b border-border pb-5">
         <p className="title text-3xl md:text-4xl">More projects</p>
         <p className="label text-muted-foreground">

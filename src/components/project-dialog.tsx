@@ -25,7 +25,7 @@ export function useProjectLink(slug: string) {
   const open = useOpenProject();
   return {
     href: projectPath(slug),
-    onClick: (e: React.MouseEvent<HTMLAnchorElement>) => {
+    onClick: (e: React.MouseEvent) => {
       if (!opensInPlace(e)) return;
       e.preventDefault();
       open(slug);

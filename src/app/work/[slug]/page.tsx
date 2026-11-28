@@ -8,7 +8,7 @@ import { ProjectFacts, ProjectScreens } from "@/components/project-parts";
 import { Fade, Rise } from "@/components/reveal";
 import { Footer } from "@/components/sections/footer";
 import { Status } from "@/components/shot";
-import { allProjects, moreProjects } from "@/data/projects";
+import { allProjects, moreProjects, ownProducts } from "@/data/projects";
 import { site } from "@/lib/site";
 
 type Props = { params: Promise<{ slug: string }> };
@@ -85,7 +85,10 @@ async function ProjectDetail({ params }: Props) {
   const project = find(slug);
   if (!project) notFound();
 
-  const own = !moreProjects.includes(project);
+  const inMore = moreProjects.includes(project);
+  const inOwn = ownProducts.includes(project);
+  const crumbHref = inOwn ? "/#own-product" : inMore ? "/#more-projects" : "/#work";
+  const crumbLabel = inOwn ? "Own product" : inMore ? "More projects" : "Work";
   const pageUrl = `${site.url}/work/${project.slug}`;
 
   const jsonLd = [
@@ -125,7 +128,7 @@ async function ProjectDetail({ params }: Props) {
         className="label flex flex-wrap items-center gap-2.5 text-muted-foreground"
       >
         <span aria-hidden className="size-1.5 bg-signal" />
-        <RollLink href="/#work">{own ? "Work" : "More projects"}</RollLink>
+        <RollLink href={crumbHref}>{crumbLabel}</RollLink>
         <span aria-hidden>/</span>
         <span className="text-foreground">{project.name}</span>
       </nav>

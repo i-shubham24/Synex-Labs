@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Python lead-generator project and its local virtualenv live alongside the Next.js app.
+    "Lead generator/**",
   ]),
 ]);
 

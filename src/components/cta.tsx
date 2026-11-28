@@ -25,7 +25,7 @@ type CtaProps = {
   href?: string;
   external?: boolean;
   type?: "button" | "submit";
-  onClick?: () => void;
+  onClick?: (e: React.MouseEvent) => void;
 };
 
 // Square button. On hover a second colour wipes in along the logo diagonal.

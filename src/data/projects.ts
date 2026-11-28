@@ -212,12 +212,12 @@ export const projects: Project[] = [
     name: "Field of Soma",
     kind: "Website",
     sector: "Movement and wellness",
-    status: "In build",
+    status: "Live",
     summary:
       "A calm site for a movement and somatic education practice, with session booking and a member login.",
     built: ["Practice pages", "Session booking", "Member login"],
     stack: ["React"],
-    url: "https://fieldofsoma.vercel.app",
+    url: "https://www.fieldofsoma.com/",
   },
   {
     slug: "humble-solutions",
@@ -286,6 +286,29 @@ export const cover = (project: Project) =>
   `/work/${project.slug}/desktop-1.webp`;
 export const mobileShot = (project: Project) =>
   `/work/${project.slug}/mobile.webp`;
+
+// In-house products built and run by Synex Labs, featured in their own section before More projects.
+export const ownProducts: Project[] = [
+  {
+    slug: "synex-tax",
+    name: "SynTax",
+    kind: "Web app",
+    sector: "GST & TDS SaaS",
+    place: "India",
+    status: "Live",
+    summary:
+      "Our own cloud GST and TDS compliance workspace built for Indian CA firms. Covers GSTR-1, 4-pass GSTR-2B reconciliation, IMS actions, dual-Act TDS returns (1961 Act and 2025 Act Forms 138 to 144), FVU checks and Java-free local USB DSC signing from one client master.",
+    built: [
+      "GSTR-1, GSTR-3B, IMS & 4-pass GSTR-2B matching",
+      "Dual-Act TDS & TCS (Forms 24Q–27EQ & 138–144)",
+      "Local USB DSC signer & 8-year audit trail",
+      "Control Tower workspace & instant sample firm",
+    ],
+    stack: ["Next.js", "React", "Tailwind CSS", "Lenis", "Vercel"],
+    url: "https://synex-tax.vercel.app/",
+    featured: true,
+  },
+];
 
 // Shown as a grid under the main list.
 export const moreProjects: Project[] = [
@@ -423,4 +446,4 @@ export const moreProjects: Project[] = [
   },
 ];
 
-export const allProjects = [...projects, ...moreProjects];
+export const allProjects = [...projects, ...ownProducts, ...moreProjects];
