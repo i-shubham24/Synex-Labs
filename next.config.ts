@@ -45,6 +45,9 @@ const nextConfig: NextConfig = {
   /* config options here */
   cacheComponents: true,
   partialPrefetching: true,
+  experimental: {
+    agentUpgrade: "security",
+  },
   // Never leak stack traces / internals via headers or sourcemaps.
   poweredByHeader: false,
   productionBrowserSourceMaps: false,
