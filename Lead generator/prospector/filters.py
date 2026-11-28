@@ -1,7 +1,7 @@
 """
 Leaves out places that are not our clients:
 government and public bodies, embassies and consulates, income tax / GST offices,
-and real estate (agents, builders, property dealers).
+real estate (agents, builders, property dealers), and other web / marketing agencies (competitors).
 """
 
 import re
@@ -23,13 +23,22 @@ REAL_ESTATE_NAME_RE = re.compile(
     re.I,
 )
 
+# Web, software and marketing agencies sell what we sell: competitors, not clients
+AGENCY_NAME_RE = re.compile(
+    r"\b(Digital Marketing|Digital Agency|Marketing Agency|Advertising|Web ?Design(?:ers?)?|Web ?Development|"
+    r"Website Design|SEO|Software(?! Park)|Infotech|IT Solutions|IT Services|Web Solutions|Media Solutions)\b",
+    re.I,
+)
+
 EXCLUDED_NICHES = {
+    "it", "it company", "advertising agency", "web design", "software", "telecommunication",
     "government", "diplomatic", "embassy", "consulate", "tax", "real estate agent", "real estate", "estate agent",
     "estate agent office", "politician", "political party",
 }
 # OpenStreetMap tags that mark the same things
 EXCLUDED_TAGS = {
-    "office": {"government", "diplomatic", "estate_agent", "tax", "politician", "political_party", "real_estate"},
+    "office": {"government", "diplomatic", "estate_agent", "tax", "politician", "political_party", "real_estate",
+               "it", "advertising_agency", "telecommunication"},
     "shop": {"estate_agent"},
     "amenity": {"embassy", "townhall", "courthouse", "police", "post_office", "prison", "fire_station"},
 }
@@ -63,4 +72,5 @@ def is_excluded(name: str, niche: Optional[str] = None, tags: Optional[Dict[str,
         or DIPLOMATIC_NAME_RE.search(n)
         or TAX_NAME_RE.search(n)
         or REAL_ESTATE_NAME_RE.search(n)
+        or AGENCY_NAME_RE.search(n)
     )

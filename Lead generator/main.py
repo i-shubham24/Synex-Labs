@@ -388,6 +388,28 @@ def cmd_clean_excluded(args):
                   f"A copy of the database from before is in data/backups.")
 
 
+def cmd_verify_leads(args):
+    """Checks open leads on Google Maps: open or closed, today's phone and website."""
+    from prospector.verify import verify_open, counts
+
+    init_db()
+    result = verify_open(args.limit)
+    if result.get("no_key"):
+        console.print("[yellow]GOOGLE_PLACES_API_KEY is not set in .env, so leads cannot be checked yet.[/yellow]")
+    else:
+        console.print(f"[green]Checked on Google Maps:[/green] {result}")
+    console.print(f"Open leads: {counts()}")
+
+
+def cmd_recheck_sites(args):
+    """Re-checks open leads on the live web: own websites, 'coming soon' pages, footer years."""
+    from prospector.recheck import recheck_open_leads
+
+    init_db()
+    result = recheck_open_leads(args.limit)
+    console.print(f"[green]Re-checked open leads:[/green] {result}")
+
+
 def cmd_automation(command: str):
     """One-off runs of the automation jobs (the background engine runs them on a schedule)."""
     init_db()
@@ -432,6 +454,8 @@ def main():
             "stop",
             "build-pages",
             "clean-excluded",
+            "verify-leads",
+            "recheck-sites",
             "run-followups",
             "check-inbox",
             "send-digest",
@@ -454,7 +478,7 @@ def main():
     prospect_opts.add_argument("--niche", help='Comma-separated niches, e.g. "dentist,gym"')
     prospect_opts.add_argument("--city", help='Semicolon-separated cities, e.g. "Austin, TX;Pune, India"')
     prospect_opts.add_argument("--source", choices=["auto", "google", "osm"], help="Business data source")
-    prospect_opts.add_argument("--limit", type=int, help="Max searches (prospect) or rows (show-prospects)")
+    prospect_opts.add_argument("--limit", type=int, help="Max searches (prospect), rows (show-prospects) or leads (verify-leads, recheck-sites)")
     prospect_opts.add_argument("--no-alert", action="store_true", help="Save prospects without Telegram cards")
     prospect_opts.add_argument("--status", default="new", help="show-prospects filter: new, alerted, contacted, skipped, all")
     prospect_opts.add_argument("--out", help="export-prospects CSV path")
@@ -472,6 +496,10 @@ def main():
         cmd_run_once(platform="twitter")
     elif args.command == "ingest-meta":
         cmd_run_once(platform="meta")
+    elif args.command == "verify-leads":
+        cmd_verify_leads(args)
+    elif args.command == "recheck-sites":
+        cmd_recheck_sites(args)
     elif args.command == "clean-excluded":
         cmd_clean_excluded(args)
     elif args.command in ("build-pages", "run-followups", "check-inbox", "send-digest", "backup"):

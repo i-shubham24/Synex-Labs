@@ -31,7 +31,7 @@ from prospector.engine import ProspectEngine, template_opener
 from prospector.scoring import TIER_LABELS
 from prospector.sources import GooglePlacesSource
 from outreach import actions, emailer, inbox
-from outreach.links import whatsapp_link, compose_link, tel_link, instagram_profile, best_channel, country_code_for
+from outreach.links import whatsapp_link_for, compose_link, tel_link_for, instagram_profile, best_channel, country_code_for
 from prospector.priority import label as priority_label
 from outreach.messages import opener_subject, email_body, audit_url, demo_url
 
@@ -116,15 +116,16 @@ class DashboardServer:
         p["priority_label"], p["priority_group"] = priority_label(p.get("tier"), bool(p.get("old_site")))
         p["india"] = country_code_for(p.get("city") or "") == settings.PRIORITY_COUNTRY_CODE
         p["stage_label"] = LABELS.get(p.get("status"), p.get("status"))
+        p["unchecked"] = p.get("verify_status") != "verified"
         if not p.get("opener"):
             p["opener"] = template_opener(p)
             p["opener_source"] = "template"
         subject = opener_subject(p)
         p["email_body"] = email_body(p, p["opener"]) if p.get("email") else None
         p["links"] = {
-            "whatsapp": whatsapp_link(p.get("phone") or "", p["opener"], p.get("city")),
+            "whatsapp": whatsapp_link_for(p, p["opener"]),
             "mailto": compose_link(p.get("email") or "", subject, p["email_body"] or ""),
-            "tel": tel_link(p.get("phone") or ""),
+            "tel": tel_link_for(p),
             "instagram": instagram_profile(p.get("socials")),
         }
         p["subject"] = subject
@@ -170,7 +171,7 @@ class DashboardServer:
             p["followup_number"] = number
             p["followup_text"] = text
             p["followup_links"] = {
-                "whatsapp": whatsapp_link(p.get("phone") or "", text, p.get("city")),
+                "whatsapp": whatsapp_link_for(p, text),
                 "mailto": compose_link(p.get("email") or "", f"Re: {p['subject']}", text),
             }
             p["auto_email"] = bool(email_ready and settings.EMAIL_AUTO_FOLLOWUPS and p.get("channel") == "email" and p.get("email"))
@@ -178,11 +179,16 @@ class DashboardServer:
 
         mail_counts = EmailRepository.counts()
         groups = ProspectRepository.open_group_counts()
+        from prospector.verify import counts as verify_counts
+        verification = verify_counts()
         stats_p = ProspectRepository.get_stats()
         due_searches = ProspectRepository.get_due_searches(
             svc_source_name(), settings.PROSPECT_NICHES, settings.PROSPECT_CITIES, settings.PROSPECT_RERUN_DAYS, 8
         )
         return {
+            "verification": verification,
+            "limits": self.limits(),
+            "search_job": dict(svc.search_progress),
             "engine": {
                 "pid": os.getpid(),
                 "port": self.port,
@@ -250,6 +256,105 @@ class DashboardServer:
         ProspectRepository.set_opener(prospect_id, opener, "gemini")
         return 200, {"opener": opener}
 
+    # ------------------------------------------------------------------ find leads form
+
+    @staticmethod
+    def find_options() -> Dict[str, Any]:
+        from config import locations
+        from database.prospect_repository import skip_pattern
+        pattern = skip_pattern()
+        niches = [n for n in settings.PROSPECT_NICHES if not (pattern and re.search(pattern, n, re.I))]
+        return {"countries": locations.options(), "niches": niches, "skip_words": settings.PROSPECT_SKIP_WORDS}
+
+    def find_leads(self, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        """Saved, Google-checked open leads that match the form (business types, cities, kind, source)."""
+        niches = {str(n).strip().lower() for n in body.get("niches") or [] if str(n).strip()}
+        cities = {str(c).split(",")[0].strip().lower() for c in body.get("cities") or [] if str(c).strip()}
+        kind = body.get("kind") or "both"
+        source = body.get("source") or ""
+        email_ready = emailer.is_configured()
+        candidates = ProspectRepository.verified_open()
+        if body.get("include_unchecked"):
+            candidates += ProspectRepository.unchecked_open()  # the founder checks these on Maps by hand
+        out = []
+        for p in candidates:
+            if niches and (p.get("niche") or "").lower() not in niches:
+                continue
+            if cities and (p.get("city") or "").split(",")[0].strip().lower() not in cities:
+                continue
+            if kind == "old" and p.get("tier") not in ("weak_website", "broken_website"):
+                continue
+            if kind == "new" and p.get("tier") not in ("no_website", "no_website_unverified", "social_only"):
+                continue
+            if source and p.get("source") != source:
+                continue
+            out.append(p)
+            if len(out) >= 400:
+                break
+        return 200, {"count": len(out), "prospects": [self._prospect_view(p, email_ready) for p in out]}
+
+    def start_search(self, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        from config import locations
+        from database.prospect_repository import skip_pattern
+        from prospector.sources import GooglePlacesSource
+
+        places = GooglePlacesSource()
+        if not places.is_configured():
+            return 400, {"error": "Add GOOGLE_PLACES_API_KEY to .env to search Google Maps."}
+        left = places.remaining_budget()
+        if left <= 0:
+            return 400, {"error": "No Google lookups left today. The limit resets at about 1:30 PM IST."}
+        pattern = skip_pattern()
+        niches = []
+        for n in body.get("niches") or self.find_options()["niches"]:
+            n = re.sub(r"[^\w &'-]", "", str(n)).strip()[:60]
+            if n and not (pattern and re.search(pattern, n, re.I)) and n not in niches:
+                niches.append(n)
+        known = locations.all_values()
+        cities = []
+        for c in body.get("cities") or []:
+            c = re.sub(r"[^\w ,.'-]", "", str(c)).strip()[:80]
+            # Typed-in cities must name a country we can call (India, UAE, Switzerland, Australia...)
+            if c and (c in known or country_code_for(c)) and c not in cities:
+                cities.append(c)
+        if not niches or not cities:
+            return 400, {"error": "Pick at least one business type and one city."}
+        try:
+            wanted = max(1, min(int(body.get("max_searches") or 10), left, 100))
+        except (TypeError, ValueError):
+            wanted = min(10, left)
+        pairs = ProspectRepository.get_due_searches(
+            places.name, niches[:60], cities[:60], settings.PROSPECT_RERUN_DAYS, wanted
+        )
+        if not pairs:
+            return 400, {"error": f"All of these were searched in the last {settings.PROSPECT_RERUN_DAYS} days. "
+                                  "Their leads are already in the results."}
+        label = f"{len(niches)} business types in {len(cities)} cities"
+        if not self.service.run_custom_search(pairs, label):
+            return 409, {"error": "A search from the form is already running."}
+        return 200, {"started": True, "planned": len(pairs), "message": f"Searching {len(pairs)} combinations on Google Maps"}
+
+    def limits(self) -> Dict[str, Any]:
+        from prospector.sources import GooglePlacesSource, PLACES_API
+        places = GooglePlacesSource()
+        return {
+            "google": {
+                "configured": places.is_configured(),
+                "used_today": ProspectRepository.get_day_calls(PLACES_API),
+                "daily_limit": settings.PLACES_DAILY_CALL_LIMIT,
+                "left": places.remaining_budget() if places.is_configured() else 0,
+                "used_month": ProspectRepository.get_month_calls(PLACES_API),
+                "month_limit": settings.PLACES_MONTHLY_CALL_LIMIT,
+                "search_reserve": settings.PLACES_DAILY_SEARCH_RESERVE,
+            },
+            "reddit_minutes": settings.REDDIT_POLL_INTERVAL_MINUTES,
+            "bluesky_minutes": settings.BLUESKY_POLL_INTERVAL_MINUTES,
+            "telegram_per_day": settings.PROSPECT_ALERTS_PER_DAY,
+            "email_cap": settings.EMAIL_DAILY_CAP,
+            "auto_searches_per_day": settings.PROSPECT_MAX_SEARCHES_PER_RUN,
+            "auto_search_hour": settings.PROSPECT_DAILY_RUN_HOUR,
+        }
+
     def draft_answer(self, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
         """Drafts a helpful Quora / Reddit answer for the founder to post by hand."""
         from brain.prompts import ANSWER_SYSTEM_INSTRUCTION, ANSWER_TEMPLATE
@@ -261,8 +366,8 @@ class DashboardServer:
         if not gemini.is_configured():
             return 400, {"error": "Gemini is not configured (GEMINI_API_KEY)"}
         base = settings.SITE_URL
-        pages = ["clinics", "dentists", "salons", "restaurants", "gyms", "real-estate", "coaching"]
-        links = "\n".join([f"- {base}/websites-for/{slug}" for slug in pages] + [f"- {base}/#pricing (prices)"])
+        pages = ["clinics", "dentists", "salons", "restaurants", "gyms", "coaching"]
+        links = "\n".join([f"- {base}/websites-for/{slug}" for slug in pages] + [f"- {base}/ (homepage)"])
         try:
             data = gemini.generate_json(
                 ANSWER_TEMPLATE.format(platform=str(body.get("platform") or "Quora")[:20], question=question, links=links),
@@ -364,6 +469,10 @@ class DashboardServer:
                     html = (STATIC_DIR / "index.html").read_text(encoding="utf-8").replace("__ENGINE_TOKEN__", server.token)
                     cookie = f"engine_token={server.token}; Path=/; HttpOnly; SameSite=Strict"
                     return self._send(200, html.encode("utf-8"), CONTENT_TYPES[".html"], {"Set-Cookie": cookie})
+                if path == "/api/find-options":
+                    if not self._token_ok():
+                        return self._json(401, {"error": "bad token"})
+                    return self._json(200, server.find_options())
                 if path == "/favicon.ico" and ICON_PATH.exists():
                     return self._send(200, ICON_PATH.read_bytes(), CONTENT_TYPES[".ico"])
                 if re.fullmatch(r"/(app\.js|style\.css)", path):
@@ -441,6 +550,10 @@ class DashboardServer:
 
                 if path == "/api/answer":
                     return self._json(*server.draft_answer(body))
+                if path == "/api/find":
+                    return self._json(*server.find_leads(body))
+                if path == "/api/search":
+                    return self._json(*server.start_search(body))
 
                 m = re.fullmatch(r"/api/email/(\d+)/(send|handled)", path)
                 if m:

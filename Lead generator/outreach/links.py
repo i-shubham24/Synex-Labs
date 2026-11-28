@@ -28,26 +28,21 @@ def country_code_for(city: str) -> Optional[str]:
     return None
 
 
-def phone_digits_international(phone: str, city: Optional[str] = None) -> Optional[str]:
-    """Digits with country code, or None when the country cannot be known."""
-    raw = (phone or "").strip()
-    digits = re.sub(r"\D", "", raw)
-    if raw.startswith("+") and len(digits) >= 8:
-        return digits
-    if raw.startswith("00") and len(digits) >= 10:
-        return digits[2:]
-    code = country_code_for(city or "")
-    if code and len(digits) >= 7:
-        if digits.startswith(code) and len(digits) > len(code) + 7:
-            return digits  # already includes the code, just without "+"
-        return code + digits.lstrip("0")  # drop the national trunk prefix
-    return None
-
-
 def whatsapp_link(phone: str, text: str = "", city: Optional[str] = None) -> Optional[str]:
-    digits = phone_digits_international(phone, city)
-    if not digits:
-        return None
+    """wa.me link for the first number in a phone field that can be on WhatsApp (not a landline)."""
+    from .phones import parse_all
+    ph = next((x for x in parse_all(phone, city or "") if x.whatsapp_ok), None)
+    return _wa_url(ph.digits, text) if ph else None
+
+
+def whatsapp_link_for(p: dict, text: str = "") -> Optional[str]:
+    """wa.me link for a prospect: their WhatsApp link, a mobile from their site, then the listing."""
+    from .phones import whatsapp_number
+    ph = whatsapp_number(p)
+    return _wa_url(ph.digits, text) if ph else None
+
+
+def _wa_url(digits: str, text: str = "") -> str:
     url = f"https://wa.me/{digits}"
     if text:
         url += "?text=" + urllib.parse.quote(text, safe="")
@@ -92,6 +87,13 @@ def tel_link(phone: str) -> Optional[str]:
     return f"tel:{cleaned}" if len(cleaned) >= 6 else None
 
 
+def tel_link_for(p: dict) -> Optional[str]:
+    """Call link for a prospect's best number (a mobile when there is one)."""
+    from .phones import call_number
+    ph = call_number(p)
+    return f"tel:+{ph.digits}" if ph else None
+
+
 def instagram_profile(socials) -> Optional[str]:
     for url in socials or []:
         if "instagram.com/" in url.lower():
@@ -101,7 +103,8 @@ def instagram_profile(socials) -> Optional[str]:
 
 def best_channel(p: dict) -> str:
     """Suggested first channel for a prospect."""
-    if phone_digits_international(p.get("phone") or "", p.get("city")):
+    from .phones import whatsapp_number
+    if whatsapp_number(p):
         return "whatsapp"
     if p.get("email"):
         return "email"

@@ -15,9 +15,6 @@ import { site } from "@/lib/site";
 
 type Props = { params: Promise<{ niche: string }> };
 
-// One static page per niche; anything else is a 404 (static export).
-export const dynamicParams = false;
-
 export function generateStaticParams() {
   return niches.map((n) => ({ niche: n.slug }));
 }

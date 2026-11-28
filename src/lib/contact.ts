@@ -13,9 +13,9 @@ export const bookingUrl = /^https:\/\//.test(process.env.NEXT_PUBLIC_BOOKING_URL
   : null;
 
 /** wa.me link that opens a chat with the message already typed, or null. */
-export function whatsappLink(message = "Hi Synex Labs, I would like a website for my business.") {
+export function whatsappLink(message = "Hi ! Synex Labs ") {
   if (!whatsappNumber) return null;
-  return `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(message)}`;
+  return `https://wa.me/+${whatsappNumber}?text=${encodeURIComponent(message)}`;
 }
 
 /** Rupees with Indian digit grouping, e.g. 124999 -> "1,24,999". */

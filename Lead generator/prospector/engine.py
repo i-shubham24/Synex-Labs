@@ -9,7 +9,7 @@ import logging
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import List, Optional, Dict, Any
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from rich.console import Console
 
@@ -79,7 +79,18 @@ def template_opener(p: Dict[str, Any]) -> str:
     intro = STUDIO_INTRO.format(site=settings.SITE_URL + "/")
     sign = f"Regards,\n{settings.EMAIL_SIGNATURE_NAME}"
 
-    if tier in ("no_website", "no_website_unverified"):
+    placeholder = next((i for i in issues if i.startswith("Website still shows ")), "")
+    niche_low = (p.get("niche") or "").lower()
+    details = ("your rooms, prices or contact details" if any(w in niche_low for w in ("hotel", "guest", "resort", "homestay"))
+               else "your menu, timings or contact details" if any(w in niche_low for w in ("restaurant", "cafe", "food", "bakery", "sweet"))
+               else "your services, prices or contact details")
+    if placeholder:
+        what = placeholder[len("Website still shows "):].split(", so ")[0]
+        found = (f"We looked at your website and it still shows {what}, so customers who search for {name} "
+                 f"cannot see {details} there.")
+        offer = f"We can build your full website and set up your Google presence with SEO, so {customers} find you."
+
+    elif tier in ("no_website", "no_website_unverified"):
         if tier == "no_website" and p.get("rating"):
             found = f"We found {name} on Google Maps ({p['rating']} stars) but could not find a website for you."
         else:
@@ -87,16 +98,21 @@ def template_opener(p: Dict[str, Any]) -> str:
         offer = f"We can build your website and set up your Google presence with SEO, so {customers} find you."
 
     elif tier == "social_only":
-        found = (
-            f"We looked into {name} online and your Google listing points to a social media page, "
-            f"not a website of your own."
-        )
+        # Only say "Google listing" when the link came from Google; map-search leads come from OpenStreetMap
+        if p.get("source") == "google_places":
+            found = (
+                f"We looked into {name} online and your Google listing points to a social media page, "
+                f"not a website of your own."
+            )
+        else:
+            found = f"We looked for {name} online and only found a social media page, not a website of your own."
         offer = f"We can build your own website and improve your Google presence with SEO, so {customers} find you."
 
     elif tier == "broken_website":
         first = issues[0].lower() if issues else ""
         if "page not found" in first or "404" in first:
-            detail = "the link on your Google listing leads to a 'page not found' error"
+            detail = ("the link on your Google listing leads to a 'page not found' error"
+                      if p.get("source") == "google_places" else "your website link leads to a 'page not found' error")
         elif "shut down" in first:
             detail = "the link on your listing points to a Google site that no longer exists"
         else:
@@ -105,11 +121,13 @@ def template_opener(p: Dict[str, Any]) -> str:
         offer = f"We can fix or rebuild your website and improve your Google presence with SEO, so {customers} find you."
 
     else:
-        # Old, slow or weak website: the upgrade pitch, with the top one or two real findings
-        findings = [
-            _issue_phrase(i) for i in issues
-            if not i.startswith("Online since") and not i.startswith("Looks like a new")
-        ][:2]
+        # Old, slow or weak website: the upgrade pitch, with the top one or two real findings.
+        # Facts anyone can see on the page (footer year, no HTTPS, not built for phones) come before
+        # speed timings, which depend on the connection at the moment we checked.
+        timing = ("Homepage took", "Google mobile speed score")
+        usable = [i for i in issues if not i.startswith(("Online since", "Looks like a new"))]
+        usable.sort(key=lambda i: i.startswith(timing))
+        findings = [_issue_phrase(i) for i in usable][:2]
         if findings:
             found = f"We looked into your website and noticed that {', and '.join(findings)}."
         else:
@@ -170,16 +188,25 @@ class ProspectEngine:
         cities: Optional[List[str]] = None,
         max_searches: Optional[int] = None,
         alert: bool = True,
+        pairs: Optional[List[Tuple[str, str]]] = None,
+        progress: Optional[Callable[[Dict[str, Any]], None]] = None,
     ) -> Dict[str, Any]:
+        """pairs: exact (niche, city) searches (the dashboard form); progress: called after each search."""
         explicit = bool(niches or cities)
         niches = niches or list(settings.PROSPECT_NICHES)
+        from database.prospect_repository import skip_pattern
+        import re as _re
+        if skip_pattern():
+            niches = [n for n in niches if not _re.search(skip_pattern(), n, _re.I)]  # skipped for now
         if not explicit and self.source.name == "osm":
             # Old-website hunt: "businesses with a website" searches lead the rotation, then niches
             niches = [g for g in WEBSITE_GROUPS if g not in niches] + niches
         cities = cities or settings.PROSPECT_CITIES
         limit = max_searches or settings.PROSPECT_MAX_SEARCHES_PER_RUN
 
-        if explicit:
+        if pairs is not None:
+            searches = list(pairs)
+        elif explicit:
             searches = [(n, c) for c in cities for n in niches][:limit]
         else:
             searches = ProspectRepository.get_due_searches(
@@ -197,7 +224,9 @@ class ProspectEngine:
             )
 
         totals = {"searches": 0, "found": 0, "new": 0, "hot": 0, "failed": 0}
-        for niche, city in searches:
+        for i, (niche, city) in enumerate(searches):
+            if progress:
+                progress({**totals, "done": i, "total": len(searches), "current": f"{niche} in {city}"})
             try:
                 businesses = self.source.search(niche, city)
             except SourceError as e:
@@ -223,6 +252,8 @@ class ProspectEngine:
             )
             time.sleep(1.0)
 
+        if progress:
+            progress({**totals, "done": len(searches), "total": len(searches), "current": ""})
         console.print(
             f"\n[bold]Prospecting done:[/bold] {totals['searches']} searches, {totals['found']} businesses, "
             f"{totals['new']} new, [bold green]{totals['hot']} hot leads[/bold green]."
@@ -240,6 +271,8 @@ class ProspectEngine:
             seen.add(b.place_id)
             if ProspectRepository.exists(b.source, b.place_id):
                 continue
+            if b.source == "google_places" and ProspectRepository.has_google_place(b.place_id):
+                continue  # already a lead (found on OpenStreetMap, then matched on Google Maps)
             if is_excluded(b.name, b.niche or niche):
                 continue  # government, embassy, tax office or real estate: not our clients
             # Few reviews only rules out businesses WITH a site; without one it signals a new business
@@ -257,6 +290,20 @@ class ProspectEngine:
                 domains.add(d)
             unique.append(b)
         fresh = unique
+
+        # Listings often miss the business's own site (or list only Instagram): look for it. A domain is
+        # accepted only when it shows their phone number, or their name and city.
+        from .own_site import find_own_site
+        from .site_audit import classify_url
+        no_site = [b for b in fresh if (b.phone or b.email)
+                   and (not b.website or classify_url(b.website)[0] == "social_only")]
+        if no_site:
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                for b, found in zip(no_site, pool.map(lambda x: find_own_site(x.name, city, x.phone), no_site)):
+                    if found:
+                        if b.website:
+                            b.socials = list(dict.fromkeys(b.socials + [b.website]))
+                        b.website = found
 
         with_site = [b for b in fresh if b.website]
         audits: Dict[str, SiteAudit] = {}
@@ -321,6 +368,11 @@ class ProspectEngine:
             })
             if row_id:
                 saved += 1
+                if b.source == "google_places":
+                    # Straight from Google Maps: today's phone, website and open status
+                    ProspectRepository.mark_verified(
+                        row_id, b.place_id,
+                        "Opening soon on Google Maps" if b.business_status == "FUTURE_OPENING" else "Found on Google Maps")
                 if hist:
                     ProspectRepository.update(
                         row_id,

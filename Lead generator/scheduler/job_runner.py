@@ -35,6 +35,8 @@ JOB_NAMES = {
     "live_check_job": "Published pages check",
     "telegram_catchup_job": "Telegram catch-up",
     "history_job": "Website age check",
+    "verify_job": "Google Maps check",
+    "custom_search_job": "Search from the form",
 }
 
 # kind -> (state key, lock group)
@@ -43,6 +45,7 @@ MANUAL = {
     "prospect": ("maps_prospector_job", "prospect"),
     "pages": ("showcase_job", "prospect"),
     "history": ("history_job", "prospect"),
+    "verify": ("verify_job", "prospect"),
     "followups": ("followups_job", "outreach"),
     "inbox": ("inbox_job", "outreach"),
     "digest": ("digest_job", "outreach"),
@@ -73,6 +76,7 @@ class EngineService:
         self._locks = {g: threading.Lock() for g in ("social", "prospect", "outreach", "maintenance")}
         self._state: Dict[str, Dict[str, Any]] = {}
         self._state_lock = threading.Lock()
+        self.search_progress: Dict[str, Any] = {}  # the last search started from the dashboard form
 
     # ------------------------------------------------------------------ jobs
 
@@ -175,6 +179,50 @@ class EngineService:
         self._job("telegram_catchup_job", "outreach", self._telegram_catch_up, IntervalTrigger(minutes=30, jitter=60))
         # Age / last update / traffic for saved websites, a batch every 2 hours
         self._job("history_job", "prospect", ProspectEngine.backfill_history, IntervalTrigger(minutes=120, jitter=300))
+        # Confirms leads on Google Maps (open, today's phone and website) before they can be contacted
+        if settings.GOOGLE_PLACES_API_KEY:
+            self._job("verify_job", "prospect", self._verify, IntervalTrigger(minutes=120, jitter=300))
+
+    def run_custom_search(self, pairs: List[tuple], label: str) -> bool:
+        """Starts a Google Maps search from the dashboard form. False while another search runs."""
+        if self.search_progress.get("running"):
+            return False
+        now = datetime.now().isoformat(timespec="seconds")
+        self.search_progress = {
+            "running": True, "done": 0, "total": len(pairs), "current": "", "searches": 0, "found": 0,
+            "new": 0, "failed": 0, "label": label, "started_at": now, "finished_at": None,
+        }
+
+        def progress(update: Dict[str, Any]):
+            self.search_progress.update(update)
+
+        def fn():
+            try:
+                return ProspectEngine(source="google").run(pairs=pairs, alert=False, progress=progress)
+            finally:
+                self.search_progress.update(running=False, current="", finished_at=datetime.now().isoformat(timespec="seconds"))
+
+        def runner():
+            # Waits for a scheduled prospect job (e.g. the Google Maps check) to finish first
+            lock = self._locks["prospect"]
+            if not lock.acquire(timeout=900):
+                self.search_progress.update(running=False, current="", error="Another search kept running. Try again.")
+                return
+            lock.release()
+            self._wrap("custom_search_job", "prospect", fn)()
+
+        self.scheduler.add_job(
+            runner, DateTrigger(run_date=datetime.now()),
+            id=f"custom_search_{int(time.time() * 1000)}", name="Search from the form",
+        )
+        return True
+
+    @staticmethod
+    def _verify():
+        from prospector.verify import verify_open
+        result = verify_open()
+        logger.info(f"Google Maps check: {result}")
+        return result
 
     def run_now(self, kind: str) -> bool:
         """Queues an immediate run. Returns False if that kind is already running."""
@@ -183,7 +231,7 @@ class EngineService:
             fn = self._social(None)
         elif kind in MANUAL:
             key, group = MANUAL[kind]
-            fn = {"prospect": self._prospect, "pages": self._pages, "history": ProspectEngine.backfill_history, "followups": automation.run_followups,
+            fn = {"prospect": self._prospect, "pages": self._pages, "history": ProspectEngine.backfill_history, "verify": self._verify, "followups": automation.run_followups,
                   "inbox": self._inbox, "digest": self._digest}[kind]
         else:
             raise ValueError(f"Unknown job kind: {kind}")

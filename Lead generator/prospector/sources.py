@@ -96,7 +96,10 @@ class GooglePlacesSource:
         return bool(self.api_key)
 
     def remaining_budget(self) -> int:
-        return max(0, settings.PLACES_MONTHLY_CALL_LIMIT - ProspectRepository.get_month_calls(PLACES_API))
+        left = settings.PLACES_MONTHLY_CALL_LIMIT - ProspectRepository.get_month_calls(PLACES_API)
+        if settings.PLACES_DAILY_CALL_LIMIT:
+            left = min(left, settings.PLACES_DAILY_CALL_LIMIT - ProspectRepository.get_day_calls(PLACES_API))
+        return max(0, left)
 
     def search(self, niche: str, city: str) -> List[Business]:
         if not self.is_configured():
@@ -236,6 +239,12 @@ WEBSITE_GROUPS: Dict[str, List[tuple]] = {
         ("healthcare", None),
         ("craft", None),
     ],
+    # Factories and workshops (Ludhiana, Jalandhar, Mandi Gobindgarh...): often years-old sites
+    "websites: industry and trade": [
+        ("man_made", "works"),
+        ("industrial", None),
+        ("shop", "wholesale|trade|industrial|machine_tools|tool_hire"),
+    ],
 }
 
 
@@ -245,6 +254,8 @@ def niche_from_tags(tags: Dict[str, str]) -> str:
     for niche, pairs in OSM_NICHE_TAGS.items():
         if any(tags.get(k) == v for k, v in pairs):
             return indian_names.get(niche, niche)
+    if tags.get("man_made") == "works" or tags.get("industrial"):
+        return "manufacturer"
     for key in ("shop", "office", "amenity", "tourism", "leisure", "healthcare", "craft"):
         value = tags.get(key)
         if value and value not in ("yes",):

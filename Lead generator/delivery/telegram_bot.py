@@ -126,11 +126,11 @@ class TelegramAlerter:
     # ------------------------------------------------------------------ maps prospects
 
     def _contact_row(self, p: Dict[str, Any], message: str, email_callback: Optional[str]) -> List[Dict[str, str]]:
-        from outreach.links import whatsapp_link
+        from outreach.links import whatsapp_link_for
         from outreach import emailer
 
         row = []
-        wa = whatsapp_link(p.get("phone") or "", message, p.get("city"))
+        wa = whatsapp_link_for(p, message)
         if wa:
             row.append({"text": "💬 WhatsApp", "url": wa})
         if email_callback and p.get("email") and emailer.is_configured() and p.get("email_status") != "bounced":

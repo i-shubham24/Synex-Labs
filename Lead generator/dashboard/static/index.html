@@ -36,6 +36,7 @@
         <div class="panel-head">
           <div class="tabs" role="tablist">
             <button class="tab active" role="tab" data-tab="prospects" type="button">Prospects <span class="count" id="count-prospects"></span></button>
+            <button class="tab" role="tab" data-tab="find" type="button">Find leads</button>
             <button class="tab" role="tab" data-tab="followups" type="button">Follow-ups <span class="count" id="count-followups"></span></button>
             <button class="tab" role="tab" data-tab="inbox" type="button">Inbox <span class="count" id="count-inbox"></span></button>
             <button class="tab" role="tab" data-tab="leads" type="button">Social &amp; website <span class="count" id="count-leads"></span></button>
@@ -53,6 +54,9 @@
           </div>
           <select class="stage niche-select" id="niche-filter" aria-label="Business type">
             <option value="">All business types</option>
+          </select>
+          <select class="stage niche-select" id="source-filter" aria-label="Where the lead came from">
+            <option value="">All sources</option>
           </select>
         </div>
         <div class="list" id="list"></div>

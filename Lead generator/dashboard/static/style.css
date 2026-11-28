@@ -265,3 +265,22 @@ table.insights td.num-cell { text-align: right; font-variant-numeric: tabular-nu
 
 /* ---------- niche filter ---------- */
 .niche-select { max-width: 240px; text-transform: capitalize; }
+.verify-notice { margin: 4px 0 12px; padding: 10px 12px; border-left: 2px solid var(--accent); background: var(--accent-soft); font-size: 13.5px; }
+
+/* ---------- find leads form ---------- */
+.find { display: grid; gap: 12px; }
+.limits-box { padding: 10px 12px; border-left: 2px solid var(--accent); background: var(--accent-soft); font-size: 13.5px; }
+.limits-box .issues { margin-top: 6px; }
+.find-form { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); }
+.find-form .section-title { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; }
+.check-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 4px 12px; max-height: 220px; overflow: auto; padding: 2px; }
+.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; cursor: pointer; }
+.check input { accent-color: var(--accent); }
+.find-row { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+.find-row .text { flex: 1 1 220px; min-width: 0; }
+.text { font: inherit; font-size: 13.5px; padding: 6px 8px; border: 1px solid var(--line); background: transparent; color: inherit; border-radius: 2px; }
+.text.num { flex: 0 0 80px; width: 80px; }
+.search-status .bar { height: 3px; background: var(--line); overflow: hidden; }
+.search-status .bar span { display: block; height: 100%; background: var(--accent); transition: width .4s ease; }
+.find-results { display: grid; }
+.label-tag.warn { border-color: var(--accent); color: var(--accent); }

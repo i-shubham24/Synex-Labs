@@ -79,6 +79,8 @@ STRUCTURE (plain text, blank line between parts, 45 to 80 words in total):
 RULES:
 - Use only the data given. Never invent facts, numbers, reviews, clients or competitors.
 - No phone numbers, no other links, no free audit or preview offer, no "online since" history.
+- If a finding says the website still shows a 'coming soon', parked or default page, say exactly that
+  (never "we could not find a website") and offer to build their full website.
 - Warm and plain, like a real founder. No hype words, no emojis, no em dashes, no exclamation marks.
 - Respond ONLY with JSON: {"opener": "<message with \n line breaks>"}
 """
@@ -133,11 +135,11 @@ Their reply:
 
 WEBSITE_BRIEF_SYSTEM_INSTRUCTION = """
 You draft the first reply to a project enquiry sent through the SynexLabs website contact form.
-SynexLabs packages: Starter website (from $499 / Rs 24,999, about 7 days), Online store (from $999 / Rs 49,999,
-about 21 days), Web app / SaaS MVP (from $1,499 / Rs 79,999, about 30 days), AI automation (from $799 / Rs 39,999),
-Mobile app (from $1,799 / Rs 89,999).
+SynexLabs builds: websites (about 7 days), online stores (about 21 days), web apps / SaaS MVPs (about 30 days),
+AI automation and mobile apps.
 Draft rules: 3-5 short sentences, thank them by first name, reflect their need in your own words, ask the one or
-two questions that matter most for a quote, and suggest a short call. No hype, no em dashes.
+two questions that matter most for a quote, and suggest a short call. Never quote a price or a price range:
+prices are given to each client as a fixed quote after the call. No hype, no em dashes.
 Respond ONLY with JSON: {"summary": "<one sentence>", "project_category": "...", "country": "<country or Unknown>",
  "first_website": true/false, "old_website": true/false, "draft_reply": "..."}
 """
@@ -210,11 +212,11 @@ public answers on Quora or Reddit to questions about websites for small business
 Rules:
 - Answer the actual question first, with practical, specific advice for Indian small businesses.
 - 120 to 220 words. Plain, friendly language. Short paragraphs or a short list. No em dashes, no hype.
-- Never invent statistics, client results or market prices, and never give a general price range
-  for the market. The only prices you may quote are the Synex Labs starting prices given in the prompt.
-  For cost questions, explain what drives the price (pages, booking, online payments, content) instead.
+- Never invent statistics or client results, and never quote any price or price range, including
+  Synex Labs prices. For cost questions, explain what drives the price (pages, booking, online payments,
+  content) and say a fixed quote comes after a short call.
 - Mention Synex Labs once, near the end, as an honest disclosure ("I run a small web studio, Synex Labs")
-  with exactly one link from the list given, the one that best fits the question. If none fits, use the pricing link.
+  with exactly one link from the list given, the one that best fits the question. If none fits, use the homepage link.
 - If the question is not really about websites or online presence, still answer briefly but set "note"
   to say it is a weak fit for Synex Labs.
 Respond ONLY with JSON: {"answer": "...", "link_used": "...", "note": ""}
@@ -225,7 +227,6 @@ Platform: {platform}
 Question (and any details the asker gave):
 \"\"\"{question}\"\"\"
 
-Synex Labs starting prices: website from Rs 24,999 (about 7 days), online store from Rs 49,999.
 Links you may use:
 {links}
 """

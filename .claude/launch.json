@@ -6,6 +6,12 @@
       "runtimeExecutable": "npm",
       "runtimeArgs": ["run", "dev"],
       "port": 3000
+    },
+    {
+      "name": "synex-labs-built",
+      "runtimeExecutable": "C:/Python314/python.exe",
+      "runtimeArgs": ["-m", "http.server", "3100", "--bind", "127.0.0.1", "-d", "out"],
+      "port": 3100
     }
   ]
 }

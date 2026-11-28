@@ -63,7 +63,9 @@ def score_business(
 
     # --- Website field is not really a website -----------------------------
     if audit.kind == "social_only":
-        issues.append(f"Google listing links to a {audit.platform} page instead of a website")
+        listing = "Google listing" if business.source == "google_places" else "OpenStreetMap listing"
+        article = "an" if audit.platform[:1].lower() in "aeiou" else "a"
+        issues.append(f"{listing} links to {article} {audit.platform} page instead of a website")
         return "social_only", min(100, 80 + bonus), issues
 
     if audit.kind == "dead_builder":
@@ -81,6 +83,11 @@ def score_business(
         else:
             issues.append(f"Website is down ({audit.error or 'no response'})")
         return "broken_website", min(100, 78 + bonus), issues
+
+    # --- Domain shows a placeholder: there is no real website yet -----------
+    if audit.placeholder:
+        issues.append(f"Website still shows {audit.placeholder}, so there is no real site yet")
+        return "no_website", min(100, 85 + bonus), issues
 
     # --- Weak website signals ----------------------------------------------
     points = 0

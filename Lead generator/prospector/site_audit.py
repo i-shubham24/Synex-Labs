@@ -78,6 +78,124 @@ IGNORED_EMAIL_DOMAINS = (
 IGNORED_EMAIL_TLDS = ("png", "jpg", "jpeg", "gif", "webp", "svg", "js", "css", "ico")
 
 
+COPYRIGHT_RE = re.compile(
+    r"(?:©|&copy;|&#169;|copyright)\s*(?:\d{4}\s*(?:-|–|&ndash;|to)\s*)?((?:19|20)\d{2})", re.I
+)
+# Licence notices of code libraries ("Copyright 2011-2019 The Bootstrap Authors"), not the site's footer
+LIBRARY_NOTICE_RE = re.compile(
+    r"authors|contributors|licen[cs]e|bootstrap|jquery|twitter, inc|font ?awesome|google (llc|inc)|"
+    r"foundation|microsoft|facebook|meta platforms|openjs|mit\b|apache", re.I
+)
+
+
+def footer_year(html: str) -> Optional[int]:
+    """Copyright year shown to visitors, ignoring scripts, styles, comments and library notices."""
+    visible = re.sub(r"(?is)<(script|style|template|svg)\b.*?</\1\s*>", " ", html)
+    visible = re.sub(r"(?s)<!--.*?-->", " ", visible)
+    current_year = time.gmtime().tm_year
+    years = []
+    for m in COPYRIGHT_RE.finditer(visible):
+        if LIBRARY_NOTICE_RE.search(visible[m.end(): m.end() + 60]):
+            continue
+        year = int(m.group(1))
+        if 1995 <= year <= current_year:
+            years.append(year)
+    return max(years) if years else None
+
+
+# "Coming soon", parked and default pages: a domain exists but there is no real website
+PLACEHOLDER_TEXT = re.compile(
+    r"coming soon|launching soon|under construction|under maintenance|site is being (?:built|updated)|"
+    r"website is being (?:built|updated)|domain (?:is )?parked|this domain (?:may be |is )?for sale|buy this domain|"
+    r"future home of|default web ?page|default page|welcome to nginx|index of /|account (?:has been )?suspended",
+    re.I,
+)
+PLACEHOLDER_ATTR = re.compile(r"coming[-_ ]?soon|under[-_ ]?construction|maintenance[-_ ]?mode|parked[-_ ]?domain", re.I)
+_render_lock = None
+
+
+def visible_text(html: str) -> str:
+    text = re.sub(r"(?is)<(script|style|template|svg|noscript)\b.*?</\1\s*>", " ", html)
+    text = re.sub(r"(?s)<!--.*?-->", " ", text)
+    return " ".join(re.sub(r"<[^>]+>", " ", text).split())
+
+
+def _label(match: str) -> str:
+    m = match.lower()
+    if "construction" in m:
+        return "an 'under construction' page"
+    if "maintenance" in m:
+        return "a 'site under maintenance' page"
+    if "parked" in m or "for sale" in m or "buy this domain" in m or "future home" in m:
+        return "a parked domain page"
+    if "suspended" in m:
+        return "a 'suspended account' page"
+    if "nginx" in m or "default" in m or "index of" in m:
+        return "a blank default hosting page"
+    return "a 'coming soon' page"
+
+
+def _render(url: str) -> str:
+    """Rendered HTML of a JavaScript-only page (one browser at a time), or '' when unavailable."""
+    global _render_lock
+    import threading
+    if _render_lock is None:
+        _render_lock = threading.Lock()
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        return ""
+    with _render_lock:
+        try:
+            with sync_playwright() as p:
+                browser = p.chromium.launch(channel="chrome")
+                page = browser.new_page()
+                page.goto(url, wait_until="networkidle", timeout=45000)
+                page.wait_for_timeout(1200)
+                html = page.content()
+                browser.close()
+                return html
+        except Exception as e:
+            logger.info(f"Render failed for {url}: {e}")
+            return ""
+
+
+def placeholder_reason(html: str, url: str = "", render: bool = True) -> str:
+    """'' for a real page, else what the visitor sees, e.g. "a 'coming soon' page"."""
+    text = visible_text(html)
+    words = len(text.split())
+    if words > 80:
+        return ""  # real content
+    m = PLACEHOLDER_TEXT.search(text)
+    if m:
+        return _label(m.group(0))
+    m = PLACEHOLDER_ATTR.search(html)
+    if m:
+        return _label(m.group(0))
+    if render and url and words < 10 and re.search(r"<script[^>]+src=", html, re.I):
+        rendered = _render(url)
+        if rendered:
+            return placeholder_reason(rendered, url, render=False)
+    return ""
+
+
+def _frame_target(html: str, base_url: str) -> Optional[str]:
+    """Domain forwarding with a full-page frame (the real site lives at the framed address)."""
+    if len(visible_text(html).split()) > 30:
+        return None
+    if not re.search(r"<frameset|<iframe[^>]+(?:100%|height\s*=\s*[\"']?100)", html, re.I):
+        return None
+    m = re.search(r"<i?frame[^>]+src\s*=\s*[\"']([^\"']+)", html, re.I)
+    if not m:
+        return None
+    target = urllib.parse.urljoin(base_url, m.group(1).strip())
+    if not target.lower().startswith("http"):
+        return None
+    if urllib.parse.urlparse(target).netloc.lower() == urllib.parse.urlparse(base_url).netloc.lower():
+        return None
+    return target
+
+
 @dataclass
 class SiteAudit:
     url: str
@@ -101,6 +219,7 @@ class SiteAudit:
     uses_flash: bool = False
     emails: List[str] = field(default_factory=list)
     socials: List[str] = field(default_factory=list)
+    placeholder: str = ""            # e.g. "a 'coming soon' page": no real website yet
     pagespeed_mobile: Optional[int] = None
     lcp_seconds: Optional[float] = None
 
@@ -199,15 +318,7 @@ def _parse_html(audit: SiteAudit, html: str):
     wp = re.search(r"wordpress\s+(\d+\.\d+(?:\.\d+)?)", audit.generator, re.I)
     audit.wordpress_version = wp.group(1) if wp else ""
 
-    current_year = time.gmtime().tm_year
-    years = [
-        int(y) for y in re.findall(
-            r"(?:©|&copy;|&#169;|copyright)\s*(?:\d{4}\s*(?:-|–|&ndash;|to)\s*)?((?:19|20)\d{2})",
-            html, re.I,
-        )
-    ]
-    years = [y for y in years if 1995 <= y <= current_year]
-    audit.copyright_year = max(years) if years else None
+    audit.copyright_year = footer_year(html)
 
     jq = re.search(r"jquery[.-]?(1\.\d+(?:\.\d+)?)(?:\.min)?\.js", html, re.I)
     audit.old_jquery = jq.group(1) if jq else ""
@@ -275,6 +386,16 @@ def audit_website(url: str, pagespeed_key: Optional[str] = None) -> SiteAudit:
             audit.ssl_error = True
             resp, html, elapsed = _fetch_with_retry(session, "http://" + url.split("://", 1)[1])
 
+        # Domain forwarding through a full-page frame: audit the framed site instead
+        framed = _frame_target(html, resp.url)
+        if framed:
+            try:
+                resp, html, extra = _fetch_with_retry(session, framed)
+            except requests.exceptions.SSLError:
+                audit.ssl_error = True
+                resp, html, extra = _fetch_with_retry(session, "http://" + framed.split("://", 1)[1])
+            elapsed += extra
+
         audit.status_code = resp.status_code
         audit.final_url = resp.url
         audit.https = resp.url.lower().startswith("https://") and not audit.ssl_error
@@ -298,6 +419,7 @@ def audit_website(url: str, pagespeed_key: Optional[str] = None) -> SiteAudit:
             return audit
 
         _parse_html(audit, html)
+        audit.placeholder = placeholder_reason(html, resp.url)
     except requests.exceptions.Timeout:
         audit.error = "no response after two tries"
     except requests.exceptions.SSLError:

@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
+import { connection } from "next/server";
 
-export const dynamic = "force-static";
-
-// Liveness / readiness endpoint
+// Liveness / readiness endpoint for load balancers, schedulers and uptime
+// monitors. `connection()` keeps it per-request so it reflects the live
+// process instead of a prerendered build-time snapshot.
 export async function GET() {
+  await connection();
   return NextResponse.json(
-    { status: "ok" },
-    { headers: { "Cache-Control": "public, max-age=3600" } },
+    { status: "ok", time: new Date().toISOString() },
+    { headers: { "Cache-Control": "no-store" } },
   );
 }

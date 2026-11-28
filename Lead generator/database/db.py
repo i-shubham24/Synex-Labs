@@ -41,6 +41,10 @@ MIGRATIONS = {
         ("old5", "INTEGER DEFAULT 0"),      # online 5+ years and not refreshed for 3+ years
         ("established", "INTEGER DEFAULT 0"),  # real visitors (CrUX), steady archive captures or many reviews
         ("traffic_note", "TEXT"),
+        ("verify_status", "TEXT"),          # verified | closed | not_found | duplicate | fine_site (Google Maps check)
+        ("verify_note", "TEXT"),
+        ("verified_at", "TIMESTAMP"),
+        ("google_place_id", "TEXT"),
     ],
     "geocode_cache": [
         ("lat", "REAL"),                  # city centre, for cities without a boundary
@@ -81,12 +85,19 @@ def init_db():
         conn.commit()
 
 
+def _regexp(pattern, value) -> bool:
+    """SQLite REGEXP operator (case-insensitive): value REGEXP pattern."""
+    import re
+    return bool(value) and re.search(pattern, value, re.I) is not None
+
+
 @contextmanager
 def get_connection():
     """Context manager for SQLite connections with row factory enabled."""
     db_path = get_db_path()
     conn = sqlite3.connect(db_path, timeout=30.0)
     conn.row_factory = sqlite3.Row
+    conn.create_function("REGEXP", 2, _regexp, deterministic=True)
     try:
         yield conn
     finally:

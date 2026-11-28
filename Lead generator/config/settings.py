@@ -100,6 +100,21 @@ class Settings:
     )
     # Hard stop for Places calls per calendar month, kept under the free cap.
     PLACES_MONTHLY_CALL_LIMIT: int = int(os.getenv("PLACES_MONTHLY_CALL_LIMIT", "900"))
+    # Google Maps check before contact: leads stay hidden until Google confirms they are open,
+    # with today's phone and website. Checks per run, calls kept for new searches, re-check age.
+    PLACES_VERIFY_PER_RUN: int = int(os.getenv("PLACES_VERIFY_PER_RUN", "25"))
+    PLACES_SEARCH_RESERVE: int = int(os.getenv("PLACES_SEARCH_RESERVE", "300"))
+    # Per-day cap for keys with a daily quota (0 = none); checks leave PLACES_DAILY_SEARCH_RESERVE for searches
+    PLACES_DAILY_CALL_LIMIT: int = int(os.getenv("PLACES_DAILY_CALL_LIMIT", "0"))
+    PLACES_DAILY_SEARCH_RESERVE: int = int(os.getenv("PLACES_DAILY_SEARCH_RESERVE", "0"))
+    VERIFY_MAX_AGE_DAYS: int = int(os.getenv("VERIFY_MAX_AGE_DAYS", "30"))
+    # Kinds of business to leave out for now (words in the name or type), e.g. "hospital,lawyer".
+    # Hidden and not searched; nothing is deleted, so clearing it brings them back.
+    PROSPECT_SKIP_WORDS: List[str] = [w.strip().lower() for w in os.getenv("PROSPECT_SKIP_WORDS", "").split(",") if w.strip()]
+    # "old_india": check and list old websites in India (2022 or older) before everything else
+    LEAD_FOCUS: str = os.getenv("LEAD_FOCUS", "").strip().lower()
+    # Old / broken website leads need at least this many Google reviews (0 = no rule)
+    OLD_SITE_MIN_REVIEWS: int = int(os.getenv("OLD_SITE_MIN_REVIEWS", "0"))
     # Pages fetched per search (20 businesses per page, max 3 pages / 60 businesses).
     PLACES_PAGES_PER_SEARCH: int = max(1, min(3, int(os.getenv("PLACES_PAGES_PER_SEARCH", "3"))))
 
@@ -115,13 +130,17 @@ class Settings:
         "Mumbai, India;Delhi, India;Bengaluru, India;Pune, India;Hyderabad, India;Chennai, India;"
         "Ahmedabad, India;Jaipur, India;Dubai, United Arab Emirates;Zurich, Switzerland;Sydney, Australia",
     )
+    # Searched before every other city for now (semicolon list), e.g. Punjab cities
+    PROSPECT_FOCUS_CITIES: List[str] = [c.strip() for c in os.getenv("PROSPECT_FOCUS_CITIES", "").split(";") if c.strip()]
     # Priority market: searched first, and ranked first inside each lead group
     PRIORITY_COUNTRY_CODE: str = os.getenv("PRIORITY_COUNTRY_CODE", "91").strip()  # 91 = India
     PRIORITY_BOOST: int = int(os.getenv("PRIORITY_BOOST", "40"))
     # Signs of a brand-new business (opening soon, few reviews, newly mapped) rank a little higher
     NEW_BUSINESS_BOOST: int = int(os.getenv("NEW_BUSINESS_BOOST", "10"))
     NEW_BUSINESS_MAX_REVIEWS: int = int(os.getenv("NEW_BUSINESS_MAX_REVIEWS", "20"))
-    PROSPECT_CITIES: List[str] = [c.strip() for c in _raw_cities.split(";") if c.strip()]
+    PROSPECT_CITIES: List[str] = list(dict.fromkeys(
+        PROSPECT_FOCUS_CITIES + [c.strip() for c in _raw_cities.split(";") if c.strip()]
+    ))
     # auto = Google Places when a key is set, otherwise free OpenStreetMap data
     PROSPECT_SOURCE: str = os.getenv("PROSPECT_SOURCE", "auto").strip().lower()
     PROSPECT_MAX_SEARCHES_PER_RUN: int = int(os.getenv("PROSPECT_MAX_SEARCHES_PER_RUN", "10"))

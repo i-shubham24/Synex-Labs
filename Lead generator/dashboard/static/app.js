@@ -11,6 +11,8 @@ let state = null;
 let tab = "prospects";
 let filter = "open";
 let nicheFilter = "";
+let sourceFilter = "";
+const SOURCE_LABELS = { google_places: "Google Maps", osm: "OpenStreetMap", reddit: "Reddit", twitter: "X", bluesky: "Bluesky", meta: "Facebook and Instagram", website: "Website form" };
 let lastListKey = "";
 let lastLogKey = "";
 let offline = false;
@@ -183,12 +185,26 @@ function renderHealth() {
 function inFilter(item) {
   const status = item.status;
   if (nicheFilter && item.niche !== undefined && item.niche !== nicheFilter) return false;
+  if (sourceFilter && (tab === "leads" ? item.platform : item.source) !== sourceFilter) return false;
   if (filter === "all") return true;
   if (filter === "open") return OPEN.includes(status);
   if (filter === "first") return OPEN.includes(status) && item.priority_group === "first";
   if (filter === "upgrade") return OPEN.includes(status) && item.priority_group === "upgrade";
   if (filter === "active") return ACTIVE.includes(status);
   return CLOSED.includes(status);
+}
+
+// Where leads came from (Google Maps, OpenStreetMap, Reddit, X...), with counts
+function renderSourceFilter() {
+  const sel = $("source-filter");
+  sel.hidden = !FILTER_TABS.includes(tab);
+  if (sel.hidden || editing) return;
+  const values = tab === "prospects" ? state.prospects.map((p) => p.source) : state.leads.map((l) => l.platform);
+  const counts = {};
+  values.forEach((s) => { if (s) counts[s] = (counts[s] || 0) + 1; });
+  if (sourceFilter && !counts[sourceFilter]) sourceFilter = "";
+  sel.replaceChildren(el("option", { value: "" }, "All sources"),
+    ...Object.keys(counts).map((s) => el("option", { value: s, selected: s === sourceFilter ? true : null }, `${SOURCE_LABELS[s] || s} (${counts[s]})`)));
 }
 
 // Business-type dropdown for the Prospects tab, with how many are waiting in each
@@ -217,6 +233,17 @@ function chip(text, strong = false) {
 
 function prospectChips(p) {
   const out = [];
+  if (p.unchecked) {
+    const c = chip("Not checked on Maps: verify before texting", true);
+    c.classList.add("warn");
+    c.title = "From OpenStreetMap. Open the Maps link and confirm it is open, the phone number and 100+ reviews before you text.";
+    out.push(c);
+  }
+  if (p.verify_status === "verified") {
+    const c = chip("Checked on Maps", true);
+    c.title = `${p.verify_note || "Confirmed on Google Maps"}, ${(p.verified_at || "").slice(0, 10)}. Phone and website are what Google shows.`;
+    out.push(c);
+  }
   if (p.priority_group === "first") out.push(chip("1st · No website", true));
   else if (p.priority_group === "upgrade") out.push(chip("2nd · Old website", true));
   if (p.india) out.push(chip("India"));
@@ -566,6 +593,7 @@ function renderList(force = false) {
   $("count-leads").textContent = st.leads_to_contact || "";
   $("filters").hidden = !FILTER_TABS.includes(tab);
   renderNicheFilter();
+  renderSourceFilter();
   $("filter-first").hidden = $("filter-upgrade").hidden = tab !== "prospects";
   $("filter-first").textContent = `No website${n(st.prospects_no_website) ? " " + st.prospects_no_website : ""}`;
   $("filter-upgrade").textContent = `Old website${n(st.prospects_old_site) ? " " + st.prospects_old_site : ""}`;
@@ -589,7 +617,13 @@ function renderList(force = false) {
     items = state.leads.filter(inFilter); render = leadRow; empty = "No leads here. The engine keeps scanning.";
   }
 
-  const key = JSON.stringify([tab, filter, nicheFilter, tab === "pipeline" ? state.pipeline.map((p) => [p.id, p.status]) : null,
+  if (tab === "find") {
+    const job = state.search_job || {};
+    if (job.finished_at && job.finished_at !== findState.lastJobEnd) { findState.lastJobEnd = job.finished_at; refreshFindResults(); }
+    else if (job.running && job.done !== findState.lastDone) { findState.lastDone = job.done; refreshFindResults(); }
+  }
+  const key = JSON.stringify([tab, filter, nicheFilter, sourceFilter, state.verification,
+    tab === "find" ? [findState.version, state.search_job, state.limits] : null, tab === "pipeline" ? state.pipeline.map((p) => [p.id, p.status]) : null,
     tab === "insights" ? state.insights : null,
     items ? items.map((x) => [x.id, x.status, x.opener || x.draft_icebreaker || x.draft_reply, x.handled, x.pages && x.pages.generated, x.pages && x.pages.published, x.pages && x.pages.live, x.pages && x.pages.proposal, x.brief ? 1 : 0, x.followup_number]) : null]);
   if (!force && (key === lastListKey || editing)) return;
@@ -599,8 +633,227 @@ function renderList(force = false) {
   if (tab === "pipeline") return list.replaceChildren(renderPipeline());
   if (tab === "insights") return list.replaceChildren(renderInsights());
   if (tab === "answers") return list.replaceChildren(renderAnswerHelper());
-  if (!items.length) return list.replaceChildren(el("div", { class: "empty" }, empty));
-  list.replaceChildren(...items.slice(0, 150).map(render));
+  if (tab === "find") return list.replaceChildren(renderFind());
+  const notice = tab === "prospects" ? verifyNotice() : null;
+  if (!items.length) return list.replaceChildren(...[notice, el("div", { class: "empty" }, empty)].filter(Boolean));
+  list.replaceChildren(...[notice].filter(Boolean), ...items.slice(0, 150).map(render));
+}
+
+// Leads are shown only after Google Maps confirms they are open, with today's phone and website.
+function verifyNotice() {
+  const v = state.verification;
+  if (!v || (!v.waiting && v.key)) return null;
+  const aside = [v.closed && `${v.closed} closed`, v.not_found && `${v.not_found} not on Google Maps`, v.duplicate && `${v.duplicate} duplicates`,
+    v.no_contact && `${v.no_contact} with no phone, email or social profile`,
+    v.few_reviews && `${v.few_reviews} old websites with under ${v.min_reviews} Google reviews`]
+    .filter(Boolean).join(", ");
+  const text = v.key
+    ? `${v.waiting} leads are waiting for the Google Maps check and stay hidden until it confirms they are open, with today's phone and website. It runs every 2 hours.`
+    : `${v.waiting} leads are hidden because their details come from OpenStreetMap and can be years old. Add GOOGLE_PLACES_API_KEY to .env so the engine can confirm each one on Google Maps (open, today's phone and website).`;
+  return el("div", { class: "verify-notice" }, text, aside ? ` Set aside so far: ${aside}.` : "");
+}
+
+/* ---------- find leads: the search form ---------- */
+
+const findState = {
+  options: null, loading: false, niches: new Set(), extraNiche: "", country: "India", region: "Punjab",
+  cities: new Set(), extraCities: [], extraCity: "", kind: "both", source: "", searches: 10, unchecked: false,
+  results: null, version: 0, lastJobEnd: null, lastDone: null,
+};
+
+async function loadFindOptions() {
+  if (findState.options || findState.loading) return;
+  findState.loading = true;
+  try {
+    findState.options = await api("/api/find-options");
+    pickRegion(findState.region);
+  } catch (e) { toast(e.message); }
+  findState.loading = false;
+  findState.version++;
+  if (tab === "find") renderList(true);
+}
+
+function regionCities() {
+  const regions = (findState.options && findState.options.countries[findState.country]) || {};
+  if (findState.region === "*") return Object.values(regions).flat();
+  return regions[findState.region] || [];
+}
+
+function pickRegion(region) {
+  findState.region = region;
+  findState.cities = new Set(regionCities().map((c) => c.value));
+  findState.extraCities.forEach((c) => findState.cities.add(c));
+  findState.version++;
+  refreshFindResults();
+}
+
+let findTimer = null;
+function refreshFindResults() {
+  clearTimeout(findTimer);
+  findTimer = setTimeout(async () => {
+    try {
+      const res = await api("/api/find", "POST", findQuery());
+      findState.results = res.prospects;
+    } catch (e) { toast(e.message); }
+    findState.version++;
+    if (tab === "find") renderList(true);
+  }, 250);
+}
+
+function findQuery() {
+  return { niches: [...findState.niches], cities: [...findState.cities], kind: findState.kind, source: findState.source, include_unchecked: findState.unchecked };
+}
+
+function checkItem(label, checked, onChange) {
+  return el("label", { class: "check" },
+    el("input", { type: "checkbox", checked: checked ? true : null, onchange: (e) => onChange(e.target.checked) }),
+    el("span", {}, label));
+}
+
+function typing(input) {
+  input.addEventListener("focus", () => { editing = true; });
+  input.addEventListener("blur", () => { editing = false; });
+  return input;
+}
+
+function limitsBox() {
+  const L = state.limits || {};
+  const g = L.google || {};
+  const items = [
+    g.configured
+      ? `Google Maps: ${n(g.used_today)} lookups used today${g.daily_limit ? ` of ${g.daily_limit}` : ""}, ${n(g.left)} left. The day resets at about 1:30 PM IST. This month: ${n(g.used_month)} of ${g.month_limit} (Google gives 1,000 free a month).`
+      : "Google Maps: no API key, so searches cannot run. Add GOOGLE_PLACES_API_KEY to .env.",
+    `The automatic search runs ${L.auto_searches_per_day} searches a day at ${L.auto_search_hour}:30 from the same lookups, so leave room for it.`,
+    "OpenStreetMap is only used when Google is off: free shared servers, about one request a second.",
+    `Reddit and Bluesky keep scanning on their own every ${L.reddit_minutes} and ${L.bluesky_minutes} minutes.`,
+    "Quora is never scraped. Draft answers in the Quora helper and post them yourself.",
+    "Gemini AI has a daily limit per model on the free plan; the engine switches models when one runs out.",
+    "WhatsApp from your own number: about 20 new businesses a day, each message personal. Many blocks or reports on a new number can get it banned.",
+  ];
+  return el("div", { class: "limits-box" },
+    el("div", { class: "section-title" }, "Stay within safe daily limits"),
+    el("ul", { class: "issues" }, items.map((t) => el("li", {}, t))));
+}
+
+function searchStatus() {
+  const job = state.search_job || {};
+  if (!job.started_at) return null;
+  if (job.error) return el("p", { class: "hint" }, job.error);
+  if (job.running) {
+    const pct = job.total ? Math.round((100 * n(job.done)) / job.total) : 0;
+    return el("div", { class: "search-status" },
+      el("div", { class: "bar" }, el("span", { style: `width:${pct}%` })),
+      el("p", { class: "hint" }, job.current ? `Searching ${job.current} (${n(job.done) + 1} of ${job.total}). ${n(job.new)} new leads so far.` : `Waiting for another job to finish, then ${job.total} searches.`));
+  }
+  return el("p", { class: "hint" }, `Last search (${job.label}): ${n(job.searches)} searches, ${n(job.found)} businesses, ${n(job.new)} new leads${job.failed ? `, ${job.failed} failed` : ""}.`);
+}
+
+function renderFind() {
+  if (!findState.options) {
+    loadFindOptions();
+    return el("div", { class: "empty" }, "Loading the form");
+  }
+  const opts = findState.options;
+  const g = (state.limits || {}).google || {};
+  const job = state.search_job || {};
+  const changed = () => { findState.version++; refreshFindResults(); };
+
+  // Business types
+  const niches = [...opts.niches, ...[...findState.niches].filter((x) => !opts.niches.includes(x))];
+  const nicheGrid = el("div", { class: "check-grid" }, niches.map((x) => checkItem(x, findState.niches.has(x), (on) => {
+    on ? findState.niches.add(x) : findState.niches.delete(x); changed();
+  })));
+  const nicheInput = typing(el("input", { class: "text", placeholder: "Add a business type, e.g. tile showroom", value: findState.extraNiche, oninput: (e) => { findState.extraNiche = e.target.value; } }));
+  const addNiche = () => {
+    const v = findState.extraNiche.trim().toLowerCase();
+    if (v) { findState.niches.add(v); findState.extraNiche = ""; editing = false; changed(); }
+  };
+  nicheInput.addEventListener("keydown", (e) => { if (e.key === "Enter") addNiche(); });
+
+  // Place
+  const countrySel = el("select", { class: "stage", onchange: (e) => {
+    findState.country = e.target.value;
+    const regions = Object.keys(opts.countries[findState.country] || {});
+    pickRegion(findState.country === "India" && regions.includes("Punjab") ? "Punjab" : regions[0]);
+  } }, Object.keys(opts.countries).map((c) => el("option", { value: c, selected: c === findState.country ? true : null }, c)));
+  const regionSel = el("select", { class: "stage", onchange: (e) => pickRegion(e.target.value) },
+    el("option", { value: "*", selected: findState.region === "*" ? true : null }, "All states"),
+    Object.keys(opts.countries[findState.country] || {}).map((r) => el("option", { value: r, selected: r === findState.region ? true : null }, r)));
+  const cities = [...regionCities(), ...findState.extraCities.map((v) => ({ name: v, value: v }))];
+  const cityGrid = el("div", { class: "check-grid" }, cities.map((c) => checkItem(c.name, findState.cities.has(c.value), (on) => {
+    on ? findState.cities.add(c.value) : findState.cities.delete(c.value); changed();
+  })));
+  const cityInput = typing(el("input", { class: "text", placeholder: `Add a city, e.g. Rajpura, Punjab, ${findState.country}`, value: findState.extraCity, oninput: (e) => { findState.extraCity = e.target.value; } }));
+  const addCity = () => {
+    let v = findState.extraCity.trim();
+    if (!v) return;
+    if (!v.toLowerCase().includes(findState.country.toLowerCase())) v = `${v}, ${findState.country}`;
+    if (!findState.extraCities.includes(v)) findState.extraCities.push(v);
+    findState.cities.add(v); findState.extraCity = ""; editing = false; changed();
+  };
+  cityInput.addEventListener("keydown", (e) => { if (e.key === "Enter") addCity(); });
+
+  // Kind and source
+  const kinds = [["both", "Both"], ["old", "Old website"], ["new", "No website (new)"]];
+  const kindRow = el("div", { class: "find-row" }, kinds.map(([v, label]) => el("label", { class: "check" },
+    el("input", { type: "radio", name: "find-kind", checked: findState.kind === v ? true : null, onchange: () => { findState.kind = v; changed(); } }),
+    el("span", {}, label))));
+  const uncheckedBox = checkItem("Also show leads not checked on Google Maps yet (check them yourself before texting)", findState.unchecked, (on) => {
+    findState.unchecked = on; changed();
+  });
+  const sourceSel = el("select", { class: "stage", onchange: (e) => { findState.source = e.target.value; changed(); } },
+    [["", "All sources"], ["google_places", "Google Maps"], ["osm", "OpenStreetMap, checked on Maps"]].map(([v, label]) =>
+      el("option", { value: v, selected: v === findState.source ? true : null }, label)));
+
+  // Search
+  const combos = (findState.niches.size || opts.niches.length) * findState.cities.size;
+  const maxNow = Math.max(0, Math.min(100, n(g.left), combos));
+  if (findState.searches > maxNow) findState.searches = maxNow || 1;
+  const countInput = typing(el("input", { class: "text num", type: "number", min: "1", max: String(Math.max(1, maxNow)), value: String(findState.searches || 1),
+    oninput: (e) => { findState.searches = parseInt(e.target.value, 10) || 1; } }));
+  const canSearch = g.configured && n(g.left) > 0 && !job.running && findState.cities.size > 0;
+  const searchBtn = el("button", { class: "btn primary", type: "button", disabled: canSearch ? null : true, onclick: async () => {
+    searchBtn.disabled = true;
+    try {
+      const res = await api("/api/search", "POST", { ...findQuery(), niches: [...findState.niches], max_searches: findState.searches });
+      toast(res.message || "Search started");
+      await refresh(true);
+    } catch (e) { toast(e.message); searchBtn.disabled = false; }
+  } }, "Search Google Maps");
+
+  const results = findState.results;
+  const unchecked = results ? results.filter((p) => p.unchecked).length : 0;
+  const resultHead = results === null ? "Loading saved leads"
+    : `${results.length}${results.length >= 400 ? "+" : ""} saved leads match` +
+      (unchecked ? `, ${unchecked} not checked on Google Maps yet` : ", all checked on Google Maps");
+
+  return el("div", { class: "find" },
+    limitsBox(),
+    el("div", { class: "find-form" },
+      el("div", { class: "section-title" }, "Business types", el("span", { class: "tag-actions" },
+        el("button", { class: "copy", type: "button", onclick: () => { opts.niches.forEach((x) => findState.niches.add(x)); changed(); } }, "Select all"),
+        el("button", { class: "copy", type: "button", onclick: () => { findState.niches.clear(); changed(); } }, "Clear"))),
+      el("p", { class: "hint" }, findState.niches.size ? `${findState.niches.size} selected` : "None selected means all of them." +
+        (opts.skip_words && opts.skip_words.length ? " Hospitals, law and government are skipped for now." : "")),
+      nicheGrid,
+      el("div", { class: "find-row" }, nicheInput, el("button", { class: "btn small ghost", type: "button", onclick: addNiche }, "Add")),
+      el("div", { class: "section-title" }, "Place"),
+      el("div", { class: "find-row" }, countrySel, regionSel,
+        el("button", { class: "copy", type: "button", onclick: () => { cities.forEach((c) => findState.cities.add(c.value)); changed(); } }, "All cities"),
+        el("button", { class: "copy", type: "button", onclick: () => { findState.cities.clear(); changed(); } }, "No cities")),
+      cityGrid,
+      el("div", { class: "find-row" }, cityInput, el("button", { class: "btn small ghost", type: "button", onclick: addCity }, "Add")),
+      el("div", { class: "section-title" }, "Show"),
+      el("div", { class: "find-row" }, kindRow, sourceSel),
+      el("div", { class: "find-row" }, uncheckedBox),
+      el("div", { class: "section-title" }, "Search for more"),
+      el("p", { class: "hint" }, `${combos} combinations picked. Each search uses one Google lookup and finds up to 20 businesses, already checked. Combinations searched in the last few weeks are skipped.`),
+      el("div", { class: "find-row" }, el("span", {}, "Searches to run"), countInput, searchBtn),
+      searchStatus()),
+    el("div", { class: "section-title" }, resultHead),
+    results && results.length
+      ? el("div", { class: "find-results" }, results.slice(0, 150).map((p, i) => prospectRow(p, i)))
+      : results ? el("div", { class: "empty" }, "No saved leads match yet. Search Google Maps above to find some.") : null);
 }
 
 /* ---------- jobs + log ---------- */
@@ -686,11 +939,15 @@ $("stop").addEventListener("click", async () => {
 
 document.querySelectorAll(".tab").forEach((b) => b.addEventListener("click", () => {
   tab = b.dataset.tab;
+  sourceFilter = "";
   document.querySelectorAll(".tab").forEach((x) => x.classList.toggle("active", x === b));
   if (state) renderList(true);
 }));
 $("niche-filter").addEventListener("change", (e) => { nicheFilter = e.target.value; if (state) renderList(true); });
 $("niche-filter").addEventListener("focus", () => { editing = true; });
+$("source-filter").addEventListener("change", (e) => { sourceFilter = e.target.value; if (state) renderList(true); });
+$("source-filter").addEventListener("focus", () => { editing = true; });
+$("source-filter").addEventListener("blur", () => { editing = false; });
 $("niche-filter").addEventListener("blur", () => { editing = false; });
 
 document.querySelectorAll(".filter").forEach((b) => b.addEventListener("click", () => {

@@ -52,17 +52,13 @@ export function Contact() {
     e.preventDefault();
     const form = e.currentTarget;
     const data = new FormData(form);
-    const hpCompany = String(data.get("company") ?? "").trim();
-    const hpWebsite = String(data.get("hp_website") ?? "").trim();
-    if (hpCompany !== "" || hpWebsite !== "") return; // honeypot
+    if (String(data.get("company") ?? "").trim() !== "") return; // honeypot
     const payload = {
       name: String(data.get("name") ?? ""),
       email: String(data.get("email") ?? ""),
       need,
       message: String(data.get("message") ?? ""),
       elapsed: Date.now() - shownAt.current,
-      company: hpCompany,
-      hp_website: hpWebsite,
     };
     const openMail = () => {
       const subject = `New project: ${need}`;
@@ -145,10 +141,32 @@ export function Contact() {
           </div>
 
           <Fade className="flex flex-col gap-8">
-            <EmailAddress className="wide w-fit text-[clamp(1rem,2.1vw,1.9rem)] break-all underline decoration-2 underline-offset-[0.3em] transition-[font-stretch] duration-500 ease-out-soft [font-stretch:100%] hover:[font-stretch:112%]" />
+            <div className="flex flex-col gap-3">
+              <EmailAddress className="wide w-fit text-[clamp(1rem,2.1vw,1.9rem)] break-all underline decoration-2 underline-offset-[0.3em] transition-[font-stretch] duration-500 ease-out-soft [font-stretch:100%] hover:[font-stretch:112%]" />
+              <a
+                href="https://wa.me/+917973373923?text=Hi%20!%20Synex%20Labs%20"
+                target="_blank"
+                rel="noopener noreferrer"
+                data-cursor="Chat"
+                className="wide w-fit text-[clamp(1rem,2.1vw,1.9rem)] underline decoration-2 underline-offset-[0.3em] transition-[font-stretch] duration-500 ease-out-soft [font-stretch:100%] hover:[font-stretch:112%]"
+              >
+                +91 79733 73923
+              </a>
+            </div>
             <dl className="label grid max-w-md grid-cols-2 gap-y-2">
               <dt className="opacity-60">Based in</dt>
               <dd>{site.base}</dd>
+              <dt className="opacity-60">WhatsApp</dt>
+              <dd>
+                <a
+                  href="https://wa.me/+917973373923?text=Hi%20!%20Synex%20Labs%20"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline underline-offset-4 hover:opacity-75"
+                >
+                  +91 79733 73923
+                </a>
+              </dd>
               <dt className="opacity-60">Our time now</dt>
               <dd>
                 <Clock /> IST
@@ -167,22 +185,14 @@ export function Contact() {
             className="flex flex-col gap-3"
             noValidate={false}
           >
-            {/* Honeypot fields: invisible to users, trap automated bot scripts. */}
+            {/* Honeypot: hidden from humans, catches bots. */}
             <input
               type="text"
               name="company"
               autoComplete="off"
               tabIndex={-1}
               aria-hidden="true"
-              className="absolute h-px w-px overflow-hidden opacity-0 pointer-events-none"
-            />
-            <input
-              type="text"
-              name="hp_website"
-              autoComplete="off"
-              tabIndex={-1}
-              aria-hidden="true"
-              style={{ position: "absolute", left: "-9999px", display: "none" }}
+              className="absolute h-px w-px overflow-hidden opacity-0"
             />
             <label className="sr-only" htmlFor="name">
               Your name

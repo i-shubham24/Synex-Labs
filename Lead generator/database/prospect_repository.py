@@ -23,7 +23,47 @@ UPDATABLE = {
     "opener", "opener_source", "channel", "email", "email_status", "notes", "slug", "visual_json",
     "pages_generated_at", "pages_published_at", "pages_live", "brief", "proposal_at", "issues",
     "heat_score", "tier", "site_since", "last_update_year", "old5", "established", "traffic_note",
+    # Google Maps verification
+    "phone", "website", "maps_url", "rating", "review_count", "address", "audit_json",
+    "verify_status", "verify_note", "verified_at", "google_place_id",
 }
+
+
+def skip_pattern() -> str:
+    """Regex for business kinds left out for now (PROSPECT_SKIP_WORDS), or '' for none."""
+    import re
+    from config.settings import settings
+    words = [re.escape(w) for w in settings.PROSPECT_SKIP_WORDS]
+    return r"\b(" + "|".join(words) + r")\b" if words else ""
+
+
+def skip_sql() -> tuple:
+    """WHERE fragment + params that hides skipped kinds of business."""
+    pattern = skip_pattern()
+    if not pattern:
+        return "1=1", ()
+    return "NOT ((name || ' ' || COALESCE(niche, '')) REGEXP ?)", (pattern,)
+
+
+# Old website from 2022 or before: footer year, last archive change, or an old design online since then
+OLD_2022_SQL = """(COALESCE(json_extract(audit_json, '$.copyright_year'), 9999) <= 2022
+    OR COALESCE(last_update_year, 9999) <= 2022
+    OR (COALESCE(old_site, 0) = 1 AND COALESCE(site_since, 9999) <= 2022))"""
+
+
+# At least one way to pitch them: a phone number, an email or a social profile
+CONTACT_SQL = "(COALESCE(phone, '') != '' OR COALESCE(email, '') != '' OR COALESCE(socials, '[]') NOT IN ('[]', ''))"
+
+
+def verified_sql() -> tuple:
+    """WHERE fragment + params: confirmed on Google Maps recently enough, with a way to contact them."""
+    from config.settings import settings
+    cutoff = _fmt(_now_dt() - timedelta(days=settings.VERIFY_MAX_AGE_DAYS))
+    sql, params = f"verify_status = 'verified' AND verified_at >= ? AND {CONTACT_SQL}", (cutoff,)
+    if settings.OLD_SITE_MIN_REVIEWS:
+        sql += " AND (tier NOT IN ('weak_website','broken_website') OR COALESCE(review_count, 0) >= ?)"
+        params += (settings.OLD_SITE_MIN_REVIEWS,)
+    return sql, params
 
 
 def _now_dt() -> datetime:
@@ -32,6 +72,11 @@ def _now_dt() -> datetime:
 
 def _fmt(dt: datetime) -> str:
     return dt.strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _pacific_day() -> str:
+    """Google's quota day (midnight US Pacific, PST offset)."""
+    return (_now_dt() - timedelta(hours=8)).strftime("%Y-%m-%d")
 
 
 def _now() -> str:
@@ -50,6 +95,51 @@ def _parse(value: Optional[str]) -> Optional[datetime]:
 class ProspectRepository:
 
     # ---------------------------------------------------------------- prospects
+
+    @staticmethod
+    def verified_open(limit: int = 20000) -> List[Dict[str, Any]]:
+        """Open leads confirmed on Google Maps (and not a skipped kind), best first."""
+        vsql, vparams = verified_sql()
+        ssql, sparams = skip_sql()
+        placeholders = ",".join("?" for _ in ALERTABLE_TIERS)
+        with get_connection() as conn:
+            rows = conn.execute(
+                f"""SELECT * FROM prospects WHERE status IN ('new','alerted') AND tier IN ({placeholders})
+                    AND {vsql} AND {ssql} ORDER BY priority DESC, heat_score DESC, id DESC LIMIT ?;""",
+                (*ALERTABLE_TIERS, *vparams, *sparams, limit),
+            ).fetchall()
+        return [ProspectRepository._decode(r) for r in rows]
+
+    @staticmethod
+    def unchecked_open(limit: int = 3000) -> List[Dict[str, Any]]:
+        """
+        Open leads not checked on Google Maps yet (the founder checks them by hand), with a phone,
+        email or social profile; website leads only when the site is from 2022 or before.
+        """
+        ssql, sparams = skip_sql()
+        placeholders = ",".join("?" for _ in ALERTABLE_TIERS)
+        with get_connection() as conn:
+            rows = conn.execute(
+                f"""SELECT * FROM prospects WHERE status IN ('new','alerted') AND tier IN ({placeholders})
+                    AND (verify_status IS NULL OR verify_status != 'verified') AND {CONTACT_SQL} AND {ssql}
+                    AND (tier NOT IN ('weak_website','broken_website') OR {OLD_2022_SQL})
+                    ORDER BY COALESCE(established, 0) DESC, priority DESC, id DESC LIMIT ?;""",
+                (*ALERTABLE_TIERS, *sparams, limit),
+            ).fetchall()
+        return [ProspectRepository._decode(r) for r in rows]
+
+    @staticmethod
+    def has_google_place(google_id: str) -> bool:
+        """True when a lead (from any source) is already matched to this Google listing."""
+        with get_connection() as conn:
+            return conn.execute(
+                "SELECT 1 FROM prospects WHERE google_place_id = ? LIMIT 1;", (google_id,)
+            ).fetchone() is not None
+
+    @staticmethod
+    def mark_verified(prospect_id: int, google_id: str, note: str = "Found on Google Maps"):
+        ProspectRepository.update(prospect_id, google_place_id=google_id, verify_status="verified",
+                                  verify_note=note, verified_at=_now())
 
     @staticmethod
     def exists(source: str, place_id: str) -> bool:
@@ -90,14 +180,17 @@ class ProspectRepository:
     @staticmethod
     def get_alertable(limit: int) -> List[Dict[str, Any]]:
         placeholders = ",".join("?" for _ in ALERTABLE_TIERS)
+        vsql, vparams = verified_sql()
+        ssql, sparams = skip_sql()
+        vsql, vparams = f"{vsql} AND {ssql}", (*vparams, *sparams)
         query = f"""
         SELECT * FROM prospects
-        WHERE status = 'new' AND tier IN ({placeholders})
+        WHERE status = 'new' AND tier IN ({placeholders}) AND {vsql}
         ORDER BY priority DESC, heat_score DESC, COALESCE(review_count, 0) DESC, id ASC
         LIMIT ?;
         """
         with get_connection() as conn:
-            rows = conn.execute(query, (*ALERTABLE_TIERS, limit)).fetchall()
+            rows = conn.execute(query, (*ALERTABLE_TIERS, *vparams, limit)).fetchall()
             return [ProspectRepository._decode(r) for r in rows]
 
     @staticmethod
@@ -208,7 +301,13 @@ class ProspectRepository:
             ("status IN ('new','alerted') AND tier = 'weak_website' AND COALESCE(old_site,0) = 1", 250),
             ("status IN ('new','alerted') AND (tier = 'broken_website' OR (tier = 'weak_website' AND COALESCE(old_site,0) = 0))", 150),
         ]
+        from config.settings import settings
+        if settings.LEAD_FOCUS == "old_india":
+            queries = [queries[1], queries[0], queries[2]]  # old websites first for now
         rows, seen = [], set()
+        vsql, vparams = verified_sql()
+        ssql, sparams = skip_sql()
+        vsql, vparams = f"{vsql} AND {ssql}", (*vparams, *sparams)
         with get_connection() as conn:
             for where, limit in queries:
                 for r in conn.execute(
@@ -216,9 +315,9 @@ class ProspectRepository:
                             SELECT *, ROW_NUMBER() OVER (
                                 PARTITION BY niche ORDER BY priority DESC, heat_score DESC, id DESC
                             ) AS niche_rank
-                            FROM prospects WHERE {where}
+                            FROM prospects WHERE ({where}) AND {vsql}
                         ) ORDER BY niche_rank ASC, priority DESC, heat_score DESC LIMIT ?;""",
-                    (limit,),
+                    (*vparams, limit),
                 ).fetchall():
                     if r["id"] not in seen:
                         seen.add(r["id"])
@@ -243,9 +342,12 @@ class ProspectRepository:
         out = {"open": 0, "first": 0, "first_india": 0, "upgrade": 0}
         placeholders = ",".join("?" for _ in ALERTABLE_TIERS)
         with get_connection() as conn:
+            vsql, vparams = verified_sql()
+            ssql, sparams = skip_sql()
+            vsql, vparams = f"{vsql} AND {ssql}", (*vparams, *sparams)
             rows = conn.execute(
-                f"SELECT tier, old_site, city FROM prospects WHERE status IN ('new','alerted') AND tier IN ({placeholders});",
-                ALERTABLE_TIERS,
+                f"SELECT tier, old_site, city FROM prospects WHERE status IN ('new','alerted') AND tier IN ({placeholders}) AND {vsql};",
+                (*ALERTABLE_TIERS, *vparams),
             ).fetchall()
         india_cache: Dict[str, bool] = {}
         for r in rows:
@@ -436,7 +538,8 @@ class ProspectRepository:
         scores = ProspectRepository._search_scores([(n, c) for c in cities for n in niches])
         due = []
         for city in cities:
-            priority = 0 if country_code_for(city) == settings.PRIORITY_COUNTRY_CODE else 1
+            focus = city.lower() in {c.lower() for c in settings.PROSPECT_FOCUS_CITIES}
+            priority = -1 if focus else (0 if country_code_for(city) == settings.PRIORITY_COUNTRY_CODE else 1)
             for niche in niches:
                 last = last_runs.get((niche, city))
                 if last is None or last < cutoff:
@@ -448,7 +551,7 @@ class ProspectRepository:
         order = sorted({e[4] for e in due}, key=lambda n: (searched.get(n, 0), niches.index(n)))
         picked: List[tuple] = []
         # Stagger the starting city per niche so one run spans several cities too
-        for market in (0, 1):
+        for market in (-1, 0, 1):  # focus cities (e.g. Punjab), then India, then abroad
             market_cities = [c for c in cities if any(e[5] == c and e[0] == market for e in due)]
             city_pos = {c: i for i, c in enumerate(market_cities)}
             span = max(1, len(market_cities))
@@ -521,7 +624,16 @@ class ProspectRepository:
             return int(row["calls"]) if row else 0
 
     @staticmethod
+    def get_day_calls(api: str) -> int:
+        return ProspectRepository.get_month_calls(f"{api}:day:{_pacific_day()}")
+
+    @staticmethod
     def add_calls(api: str, n: int = 1):
+        ProspectRepository._add_calls(f"{api}:day:{_pacific_day()}", n)
+        ProspectRepository._add_calls(api, n)
+
+    @staticmethod
+    def _add_calls(api: str, n: int = 1):
         query = """
         INSERT INTO api_usage (api, month, calls) VALUES (?, ?, ?)
         ON CONFLICT(api, month) DO UPDATE SET calls = calls + excluded.calls;

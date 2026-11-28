@@ -4,7 +4,7 @@ export const site = {
   title: "Synex Labs | Websites, online stores and web apps",
   description:
     "Synex Labs is a two person studio. We design and build websites, online stores, web apps and AI tools for businesses in India, Switzerland, Australia and the UAE.",
-  email: "shubhamkaler24@gmail.com",
+  email: "synexlabs01@gmail.com",
   base: "India",
   timeZone: "Asia/Kolkata",
   // Canonical production URL (Cloudflare Pages). Override with NEXT_PUBLIC_SITE_URL when
