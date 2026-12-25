@@ -33,7 +33,7 @@ const sites = [
   // Opens on a loader and a WebGL hero, so give it longer to settle.
   { slug: "bliss-wedding", url: "https://bliss-wedding.vercel.app", wait: 9000 },
   { slug: "aditya-flexipack", url: "https://aditya-flexipack.vercel.app/" },
-  { slug: "idael-alfonso", url: "https://idael-olfonso.vercel.app/", wait: 6000 },
+  { slug: "idael-alfonso", url: "https://idael-olfonso.vercel.app/", wait: 8500 },
   { slug: "dialysisongo", url: "https://dialysisongo.com/en" },
   { slug: "appy-saude", url: "https://www.appysaude.co.ao/en" },
   { slug: "tracevenue", url: "https://tracevenue.com/" },
@@ -94,17 +94,20 @@ async function dismissOverlays(page) {
       const closers = [...document.querySelectorAll("button,[role='button'],a")]
         .filter(visible)
         .filter(inOverlay)
+        .filter((el) => !el.closest("header, nav"))
         .filter((el) => {
           const label = `${el.getAttribute("aria-label") ?? ""} ${el.title ?? ""}`;
           const text = (el.innerText ?? "").trim();
-          if (/close|dismiss|schliessen|schließen/i.test(label)) return true;
+          if (/close|dismiss|cerrar|schliessen|schließen/i.test(label)) return true;
           if (
             /^(×|✕|x|close|no thanks.*|i decline|decline.*|reject.*|ablehnen|nur notwendige.*)$/i.test(
               text,
             )
           )
             return true;
-          return !text && !!el.querySelector("svg[class*='lucide-x']");
+          if (!text && !!el.querySelector("svg[class*='lucide-x']")) return true;
+          const r = el.getBoundingClientRect();
+          return !text && !!el.querySelector("svg") && r.width <= 48 && r.height <= 48;
         });
       closers.slice(0, 3).forEach((el) => el.click());
       // Chat widgets sit in their own frame, where a click cannot reach. Hide them.
@@ -229,6 +232,7 @@ async function shoot(browser, site) {
     frames += 1;
     await writeFile(path.join(dir, `desktop-${frames}.webp`), buf);
   };
+  await dismissOverlays(page);
   await save();
 
   // Pages that scroll inside a wrapper report a viewport-tall document,
@@ -247,6 +251,7 @@ async function shoot(browser, site) {
   }
   for (const extra of site.extraUrls ?? []) {
     await prepare(page, extra, DESKTOP);
+    await dismissOverlays(page);
     await save();
     const extraHeight = await page.evaluate(
       () => document.documentElement.scrollHeight,

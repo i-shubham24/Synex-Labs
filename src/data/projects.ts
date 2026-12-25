@@ -294,11 +294,12 @@ export const projects: Project[] = [
     sector: "SEO & AI visibility",
     status: "In build",
     summary:
-      "A multi-tenant SEO and AI visibility agency platform for AssignXperts, with an agency workspace, client portal and role-based access control.",
+      "A multi-tenant SEO and GEO agency platform for AssignXperts. Combines technical site health and Core Web Vitals audits, AI answer visibility tracking, keyword and backlink monitoring, and a read-only client portal.",
     built: [
-      "Multi-tenant agency workspace",
-      "Client portal sign-in",
-      "Role-based access control",
+      "Technical site health & Core Web Vitals audits",
+      "AI search visibility & competitor change tracking",
+      "Keyword, backlink & action-plan workspace",
+      "Multi-tenant RBAC & read-only client portal",
     ],
     stack: [],
     url: "https://seo.assignx.in/",
