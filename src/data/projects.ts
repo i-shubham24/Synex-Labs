@@ -270,6 +270,39 @@ export const projects: Project[] = [
     stack: ["Python", "Streamlit", "Gemini"],
     url: "https://fb-scraper-bot.streamlit.app/",
   },
+  {
+    slug: "invescom",
+    name: "INVESCOM",
+    kind: "Website",
+    sector: "Investing education",
+    place: "India",
+    status: "In build",
+    summary:
+      "An educational investing membership in India where instructors build a live model portfolio from scratch, with a daily market dashboard, weekly Q&A and batch enrolment.",
+    built: [
+      "Instructor and offering pages",
+      "Batch membership flow",
+      "Model portfolio walkthrough",
+    ],
+    stack: [],
+    url: "https://invescom.vercel.app/",
+  },
+  {
+    slug: "seo-tool",
+    name: "AssignXperts SEO",
+    kind: "Web app",
+    sector: "SEO & AI visibility",
+    status: "In build",
+    summary:
+      "A multi-tenant SEO and AI visibility agency platform for AssignXperts, with an agency workspace, client portal and role-based access control.",
+    built: [
+      "Multi-tenant agency workspace",
+      "Client portal sign-in",
+      "Role-based access control",
+    ],
+    stack: [],
+    url: "https://seo.assignx.in/",
+  },
 ];
 
 const frameCount = shots as Record<string, number>;

@@ -47,6 +47,8 @@ const sites = [
       { url: "https://synex-tax.vercel.app/dashboard", wait: 4500, stops: [0.55] },
     ],
   },
+  { slug: "invescom", url: "https://invescom.vercel.app/", wait: 5000 },
+  { slug: "seo-tool", url: "https://seo.assignx.in/", wait: 5000 },
 ];
 
 const DESKTOP = { width: 1440, height: 900, deviceScaleFactor: 1.5 };
